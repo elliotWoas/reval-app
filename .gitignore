@@ -3,3 +3,7 @@ bin/
 *.exe
 /graphify-out/
 *.log
+/web/node_modules/
+/web/dist/
+/server.md
+*dist
