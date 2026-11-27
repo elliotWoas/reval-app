@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -83,6 +84,8 @@ func (e *env) call(userID int64, method, path string, body any, out any) int {
 	e.h.ServeHTTP(rec, req)
 	e.Flush()
 	if out != nil && rec.Code < 300 {
+		// decode into a zeroed value: Unmarshal keeps old field values the new JSON omits
+		reflect.ValueOf(out).Elem().SetZero()
 		if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
 			e.t.Fatalf("%s %s: decode %q: %v", method, path, rec.Body.String(), err)
 		}
