@@ -23,6 +23,7 @@ import (
 	"taskbot/internal/config"
 	"taskbot/internal/domain"
 	"taskbot/internal/platform/clock"
+	"taskbot/internal/usecase/backlog"
 	"taskbot/internal/usecase/checkin"
 	"taskbot/internal/usecase/dailycycle"
 	"taskbot/internal/usecase/leave"
@@ -43,6 +44,7 @@ type Deps struct {
 	Leaves      *leave.Service
 	Reports     *reporting.Service
 	Overview    *overview.Service
+	Backlog     *backlog.Service
 }
 
 // Server is the Mini App HTTP handler.
@@ -188,6 +190,10 @@ var statusByCode = map[string]int{
 	"leave_exists":       http.StatusConflict,
 	"owner_cannot_leave": http.StatusConflict,
 	"duplicate":          http.StatusConflict,
+	"item_taken":         http.StatusConflict,
+	"item_closed":        http.StatusConflict,
+	"item_transition":    http.StatusConflict,
+	"item_not_yours":     http.StatusForbidden,
 }
 
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {

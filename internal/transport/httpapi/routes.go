@@ -37,6 +37,9 @@ func (s *Server) routes(handle func(string, apiHandler)) {
 	handle("POST /api/v1/teams/{team}/leaves/{date}/cancel", s.cancelLeave)
 	handle("PUT /api/v1/teams/{team}/profile", s.updateProfile)
 
+	// team board (backlog); roles are checked in backlog.Service
+	s.boardRoutes(handle)
+
 	// owner tools; every handler checks ownership through membership.OwnerContext
 	handle("GET /api/v1/teams/{team}/admin/today", s.adminToday)
 	handle("GET /api/v1/teams/{team}/admin/week", s.adminWeek)

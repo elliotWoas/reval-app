@@ -26,6 +26,7 @@ const (
 	GroupSkip      = "gs" // skip group step
 	TeamPick       = "tp" // choose team for a pending action
 	Carry          = "cr" // carry yesterday's open tasks
+	Board          = "bd" // add my open board items to today's draft
 	PlanPreview    = "pp" // plan preview actions
 	PlanView       = "pv" // today plan actions
 	Checkin        = "ck"

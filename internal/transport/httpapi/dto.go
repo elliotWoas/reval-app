@@ -85,6 +85,7 @@ type taskDTO struct {
 	AddedLate      bool       `json:"addedLate"`
 	DoneAt         *time.Time `json:"doneAt,omitempty"`
 	OwnerNote      string     `json:"ownerNote,omitempty"`
+	ItemID         string     `json:"itemId,omitempty"`
 }
 
 type countsDTO struct {
@@ -299,7 +300,7 @@ func toTask(t task.Task) taskDTO {
 	d := taskDTO{
 		ID: t.ID, Text: t.Text, Important: t.Important, Final: t.Final, EffectiveFinal: t.EffectiveFinal(),
 		Reason: t.Reason, Source: t.Source, CarriedDays: t.CarriedDays, AddedLate: t.AddedLate, DoneAt: t.DoneAt,
-		OwnerNote: t.OwnerNote,
+		OwnerNote: t.OwnerNote, ItemID: t.ItemID,
 	}
 	if t.Progress >= 0 {
 		p := t.Progress
