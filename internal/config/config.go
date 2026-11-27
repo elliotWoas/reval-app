@@ -21,6 +21,7 @@ type Config struct {
 	Limits       Limits       `yaml:"limits"`
 	Outbox       Outbox       `yaml:"outbox"`
 	Scheduler    Scheduler    `yaml:"scheduler"`
+	WebApp       WebApp       `yaml:"webapp"`
 }
 
 // App holds process-level settings.
@@ -135,6 +136,41 @@ type Scheduler struct {
 	BatchTeams int           `yaml:"batch_teams" validate:"min=1"`
 }
 
+// WebApp configures the Telegram Mini App HTTP server (API + static frontend).
+// The server is off while both Addr and Domain are empty, so the bot keeps working exactly as before.
+type WebApp struct {
+	// Addr is a plain HTTP listen address, e.g. 127.0.0.1:8081 behind an HTTPS reverse proxy.
+	Addr string `yaml:"addr" env:"WEBAPP_ADDR"`
+	// Domain turns on built-in HTTPS: the process gets and renews a Let's Encrypt certificate for it
+	// and serves the Mini App on HTTPSAddr. No reverse proxy needed. An IP-based name such as
+	// 5-6-7-8.sslip.io works without buying a domain.
+	Domain string `yaml:"domain" env:"WEBAPP_DOMAIN" validate:"omitempty,fqdn"`
+	// HTTPSAddr is where built-in HTTPS listens (needs Domain).
+	HTTPSAddr string `yaml:"https_addr" env:"WEBAPP_HTTPS_ADDR"`
+	// HTTPAddr answers Let's Encrypt's HTTP challenge and redirects to HTTPS (needs Domain).
+	// Empty skips it; certificates then rely on the TLS challenge on HTTPSAddr alone.
+	HTTPAddr string `yaml:"http_addr" env:"WEBAPP_HTTP_ADDR"`
+	// CertDir stores the certificates and the ACME account key between restarts.
+	CertDir string `yaml:"cert_dir" env:"WEBAPP_CERT_DIR"`
+	// ACMEEmail is optional; Let's Encrypt uses it for expiry notices.
+	ACMEEmail string `yaml:"-" env:"WEBAPP_ACME_EMAIL" validate:"omitempty,email"`
+	// PublicURL is the public HTTPS URL of the Mini App. When set, the bot's menu button opens it.
+	PublicURL string `yaml:"public_url" env:"WEBAPP_URL" validate:"omitempty,url,startswith=https://"`
+	// MenuText is the label of the bot menu button.
+	MenuText string `yaml:"menu_text" env:"WEBAPP_MENU_TEXT"`
+	// StaticDir holds the built frontend (web/dist). Empty serves the API only.
+	StaticDir string `yaml:"static_dir" env:"WEBAPP_STATIC_DIR"`
+	// AuthMaxAge rejects Telegram initData older than this.
+	AuthMaxAge time.Duration `yaml:"auth_max_age" validate:"min=1m"`
+	// CORSOrigins lists extra origins allowed to call the API (only for a separately hosted frontend).
+	CORSOrigins []string `yaml:"cors_origins" env:"WEBAPP_CORS_ORIGINS" envSeparator:","`
+	// DevUserID authenticates requests without initData as this Telegram user. Development only.
+	DevUserID int64 `yaml:"-" env:"WEBAPP_DEV_USER_ID"`
+}
+
+// Enabled reports whether the Mini App server should run.
+func (w WebApp) Enabled() bool { return w.Addr != "" || w.Domain != "" }
+
 // Load reads YAML from path, then applies env overrides and validates.
 func Load(path string) (*Config, error) {
 	raw, err := os.ReadFile(path)
@@ -155,6 +191,9 @@ func Parse(raw []byte, withEnv bool) (*Config, error) {
 			return nil, fmt.Errorf("env config: %w", err)
 		}
 	}
+	if c.WebApp.Domain != "" && c.WebApp.PublicURL == "" {
+		c.WebApp.PublicURL = "https://" + c.WebApp.Domain
+	}
 	if c.App.InstanceID == "" {
 		host, _ := os.Hostname()
 		c.App.InstanceID = fmt.Sprintf("%s-%d", host, os.Getpid())
@@ -166,6 +205,12 @@ func Parse(raw []byte, withEnv bool) (*Config, error) {
 func (c *Config) Validate() error {
 	if err := validator.New().Struct(c); err != nil {
 		return fmt.Errorf("invalid config: %w", err)
+	}
+	if c.WebApp.DevUserID != 0 && c.WebApp.PublicURL != "" {
+		return fmt.Errorf("invalid config: WEBAPP_DEV_USER_ID must not be set together with WEBAPP_URL or WEBAPP_DOMAIN (development only)")
+	}
+	if w := c.WebApp; w.Domain != "" && (w.HTTPSAddr == "" || w.CertDir == "") {
+		return fmt.Errorf("invalid config: WEBAPP_DOMAIN needs webapp.https_addr and webapp.cert_dir")
 	}
 	if _, err := time.LoadLocation(c.TeamDefaults.Timezone); err != nil {
 		return fmt.Errorf("invalid config: timezone %q: %w", c.TeamDefaults.Timezone, err)

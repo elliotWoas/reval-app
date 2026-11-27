@@ -37,6 +37,7 @@ type Task struct {
 	AddedLate   bool       `bson:"addedLate"`
 	DoneAt      *time.Time `bson:"doneAt,omitempty"`
 	OwnerNote   string     `bson:"ownerNote,omitempty"`
+	ItemID      string     `bson:"itemId,omitempty"` // board item this task works on, if any
 }
 
 // Open reports whether the task is not finished (candidate for carry-over).
