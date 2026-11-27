@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"taskbot/internal/config"
+	"taskbot/internal/domain/item"
 	"taskbot/internal/domain/leave"
 	"taskbot/internal/domain/member"
 	"taskbot/internal/domain/plan"
@@ -113,7 +114,7 @@ func (n *Notifier) report(ctx context.Context, t *team.Team, date, kind string, 
 // ---- scheduled messages
 
 func (n *Notifier) MorningRequest(ctx context.Context, t *team.Team, m *member.Membership, date string, carry int) error {
-	return n.send(ctx, m.UserID, false, n.v.MorningRequest(t, m, date, carry, n.multi(ctx, m.UserID)), key("mr", t.ID, date, m.UserID))
+	return n.send(ctx, m.UserID, false, n.v.MorningRequest(t, m, date, carry, n.boardCount(ctx, t, m), n.multi(ctx, m.UserID)), key("mr", t.ID, date, m.UserID))
 }
 
 func (n *Notifier) PlanReminder(ctx context.Context, t *team.Team, m *member.Membership, date string) error {
@@ -346,7 +347,49 @@ func (n *Notifier) ManualReminder(ctx context.Context, t *team.Team, m *member.M
 
 func (n *Notifier) AskPlanNow(ctx context.Context, t *team.Team, m *member.Membership, date string) error {
 	carry := 0
-	return n.send(ctx, m.UserID, false, n.v.MorningRequest(t, m, date, carry, n.multi(ctx, m.UserID)), "")
+	return n.send(ctx, m.UserID, false, n.v.MorningRequest(t, m, date, carry, n.boardCount(ctx, t, m), n.multi(ctx, m.UserID)), "")
+}
+
+// boardCount is the number of unfinished board items assigned to the member.
+func (n *Notifier) boardCount(ctx context.Context, t *team.Team, m *member.Membership) int {
+	items, err := n.st.TeamItems(ctx, t.ID, n.clock.Now())
+	if err != nil {
+		return 0
+	}
+	c := 0
+	for _, it := range items {
+		if it.AssigneeID == m.ID && it.Open() {
+			c++
+		}
+	}
+	return c
+}
+
+// ItemNotice tells one person about a board change. The button opens the board in the Mini App
+// when its public URL is configured.
+func (n *Notifier) ItemNotice(ctx context.Context, t *team.Team, it *item.Item, kind string, actor, to *member.Membership) error {
+	if to == nil || (actor != nil && actor.UserID == to.UserID) {
+		return nil
+	}
+	name := ""
+	if actor != nil {
+		name = actor.DisplayName
+	}
+	text := n.v.Header(t, n.multi(ctx, to.UserID)) + n.t("board."+kind, "title", it.Title, "name", name)
+	if kind == "assigned" {
+		switch it.Priority {
+		case item.Urgent, item.High:
+			text += "\n" + n.t("board.priority_"+it.Priority)
+		}
+		if it.DueDate != "" {
+			text += "\n" + n.t("board.due", "date", render.Date(it.DueDate))
+		}
+	}
+	mk := ""
+	if u := n.cfg.WebApp.PublicURL; u != "" {
+		mk = kb.Inline([]kb.Btn{kb.W(n.t("board.btn_open"), strings.TrimRight(u, "/")+"/board")})
+	}
+	return n.send(ctx, to.UserID, false, views.Msg{Text: text, Markup: mk}, "")
 }
 
 var _ ports.Notifier = (*Notifier)(nil)

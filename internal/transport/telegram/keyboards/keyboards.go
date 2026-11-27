@@ -3,11 +3,12 @@ package keyboards
 
 import "encoding/json"
 
-// Btn is one inline button: callback data or a URL.
+// Btn is one inline button: callback data, a URL, or a Mini App (WebApp) URL.
 type Btn struct {
-	Text string
-	Data string
-	URL  string
+	Text   string
+	Data   string
+	URL    string
+	WebApp string
 }
 
 // B makes a callback button.
@@ -16,10 +17,18 @@ func B(text, data string) Btn { return Btn{Text: text, Data: data} }
 // U makes a URL button.
 func U(text, url string) Btn { return Btn{Text: text, URL: url} }
 
+// W makes a button that opens the Mini App at url (private chats only).
+func W(text, url string) Btn { return Btn{Text: text, WebApp: url} }
+
+type webApp struct {
+	URL string `json:"url"`
+}
+
 type inlineBtn struct {
-	Text         string `json:"text"`
-	CallbackData string `json:"callback_data,omitempty"`
-	URL          string `json:"url,omitempty"`
+	Text         string  `json:"text"`
+	CallbackData string  `json:"callback_data,omitempty"`
+	URL          string  `json:"url,omitempty"`
+	WebApp       *webApp `json:"web_app,omitempty"`
 }
 
 // Inline returns an inline keyboard. Empty rows are dropped.
@@ -31,7 +40,11 @@ func Inline(rows ...[]Btn) string {
 		}
 		row := make([]inlineBtn, 0, len(r))
 		for _, b := range r {
-			row = append(row, inlineBtn{Text: b.Text, CallbackData: b.Data, URL: b.URL})
+			ib := inlineBtn{Text: b.Text, CallbackData: b.Data, URL: b.URL}
+			if b.WebApp != "" {
+				ib.WebApp = &webApp{URL: b.WebApp}
+			}
+			row = append(row, ib)
 		}
 		kb = append(kb, row)
 	}
