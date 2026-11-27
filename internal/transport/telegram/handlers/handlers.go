@@ -21,6 +21,7 @@ import (
 	"taskbot/internal/transport/telegram/router"
 	"taskbot/internal/transport/telegram/tgapi"
 	"taskbot/internal/transport/telegram/views"
+	"taskbot/internal/usecase/backlog"
 	"taskbot/internal/usecase/checkin"
 	"taskbot/internal/usecase/dailycycle"
 	"taskbot/internal/usecase/leave"
@@ -49,6 +50,7 @@ type Deps struct {
 	Checkin    *checkin.Service
 	Leaves     *leave.Service
 	Reports    *reporting.Service
+	Backlog    *backlog.Service
 }
 
 // H routes and handles updates.

@@ -28,6 +28,7 @@ func (h *H) registerPlan() {
 	r.State(stEveningNote, w(h.onEveningNote))
 	r.Callback(cb.PlanPreview, w(h.onPlanPreviewCB))
 	r.Callback(cb.Carry, w(h.onCarry))
+	r.Callback(cb.Board, w(h.onBoardTasks))
 	r.Callback(cb.PlanView, w(h.onPlanViewCB))
 	r.Callback(cb.Checkin, w(h.onCheckinCB))
 	r.Callback(cb.Evening, w(h.onEveningCB))
@@ -192,6 +193,35 @@ func (h *H) onCarry(c *Ctx) error {
 	return h.showPreview(c, tm, append(ts, draft...), "append")
 }
 
+// onBoardTasks adds the member's open board items to the draft, like onCarry does for yesterday.
+func (h *H) onBoardTasks(c *Ctx) error {
+	tm, err := h.teamCtx(c, c.Data().Arg(1))
+	if err != nil {
+		return err
+	}
+	if err := h.checkCanPlan(c, tm); err != nil {
+		return err
+	}
+	var draft []task.Task
+	if c.Sess.Get("team") == tm.Team.ID && c.Sess.State == stPlanPreview {
+		draft = h.getDraft(c)
+	}
+	have := append([]task.Task{}, draft...)
+	if st, err := h.Cycle.State(c, tm.Team, tm.Member); err == nil && st.Plan != nil {
+		have = append(have, st.Plan.Tasks...)
+	}
+	ts, err := h.Backlog.PlanTasks(c, tm.Team, tm.Member, nil, have)
+	if err != nil {
+		return err
+	}
+	if len(ts) == 0 {
+		c.Answer(c.T("board.nothing"), true)
+		return nil
+	}
+	c.Answer(c.T("board.added", "n", render.Num(len(ts))), false)
+	return h.showPreview(c, tm, append(draft, ts...), "append")
+}
+
 func (h *H) onToday(c *Ctx) error {
 	_ = c.Reset()
 	return h.withTeam(c, "today", func(tm membership.TeamMember) error { return h.showToday(c, tm, false) })
@@ -216,10 +246,14 @@ func (h *H) showToday(c *Ctx, tm membership.TeamMember, edit bool) error {
 			return err
 		}
 		carry, _ := h.Cycle.CarryTasks(c, tm.Member, st.Date)
-		mk := ""
-		if len(carry) > 0 {
-			mk = kb.Inline([]kb.Btn{kb.B(c.T("cycle.btn_carry", "n", render.Num(len(carry))), cb.Encode(cb.Carry, tm.Team.ID))})
+		var rows [][]kb.Btn
+		if mine, _ := h.Backlog.MyOpen(c, tm.Team, tm.Member); len(mine) > 0 {
+			rows = append(rows, []kb.Btn{kb.B(c.T("board.btn_morning", "n", render.Num(len(mine))), cb.Encode(cb.Board, tm.Team.ID))})
 		}
+		if len(carry) > 0 {
+			rows = append(rows, []kb.Btn{kb.B(c.T("cycle.btn_carry", "n", render.Num(len(carry))), cb.Encode(cb.Carry, tm.Team.ID))})
+		}
+		mk := kb.Inline(rows...)
 		return c.Reply(head+c.T("plan.today_empty", "deadline", render.Time(tm.Team.Schedule.Deadline)), mk)
 	}
 	open := tm.Team.PlanWindowOpen(st.Date, h.Clock.Now())
