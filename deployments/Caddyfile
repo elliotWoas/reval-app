@@ -1,0 +1,6 @@
+# HTTPS for the Mini App. Caddy obtains and renews the certificate automatically.
+# Replace the domain, point its DNS A record at the server, and set WEBAPP_URL=https://app.example.com
+app.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8081
+}

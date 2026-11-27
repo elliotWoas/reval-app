@@ -1,0 +1,24 @@
+# systemd unit for the bot + Mini App on one Ubuntu server (installed by deployments/install.sh).
+# With WEBAPP_DOMAIN the program listens on 80/443 itself; the capability below allows that
+# without running as root. Certificates are kept in /opt/taskbot/certs.
+[Unit]
+Description=Telegram task bot and Mini App
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=taskbot
+WorkingDirectory=/opt/taskbot
+ExecStart=/opt/taskbot/taskbot -config /opt/taskbot/configs/defaults.yaml -env /opt/taskbot/.env
+Restart=on-failure
+RestartSec=5
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/taskbot/certs
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

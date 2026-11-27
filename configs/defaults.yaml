@@ -1,0 +1,108 @@
+# Defaults and suggested options. Every value can be changed here without touching code.
+# Secrets (bot token, Mongo URI) come only from environment variables (see .env.example).
+
+app:
+  log_level: info
+  locale_path: locales/fa.yaml
+  workers: 16
+  worker_queue: 256
+  handler_timeout: 20s
+  health_addr: "127.0.0.1:8080"
+  admin_chat_id: 0
+
+telegram:
+  mode: polling
+  poll_timeout: 50s
+  api_timeout: 30s
+
+mongo:
+  database: taskbot
+  connect_timeout: 15s
+  op_timeout: 10s
+  max_pool: 50
+
+# Copied into each new team. Days use Go numbering: 0=Sunday ... 6=Saturday.
+team_defaults:
+  timezone: Asia/Tehran
+  work_days: [6, 0, 1, 2, 3]
+  morning: "09:00"
+  deadline: "10:30"
+  checkins: ["13:00", "17:30"]
+  evening: "21:00"
+  summary: "22:30"
+  weekly: "22:45"
+  reminder_before_min: 30
+  show_missing_in_group: true
+  manual_approval: false
+  leave_approval: false
+
+options:
+  work_day_presets:
+    - { key: sat_wed, days: [6, 0, 1, 2, 3] }
+    - { key: sat_thu, days: [6, 0, 1, 2, 3, 4] }
+    - { key: all_week, days: [6, 0, 1, 2, 3, 4, 5] }
+  morning: ["08:00", "08:30", "09:00", "09:30", "10:00"]
+  deadline: ["10:00", "10:30", "11:00", "12:00", "12:30"]
+  checkins:
+    - { key: two_default, times: ["13:00", "17:30"] }
+    - { key: every_3h, every_hours: 3 }
+    - { key: every_5h, every_hours: 5 }
+    - { key: noon_once, times: ["13:00"] }
+    - { key: none, times: [] }
+  evening: ["18:00", "19:00", "20:00", "21:00"]
+  summary: ["19:00", "20:00", "21:00", "22:00", "22:30"]
+  weekly: ["21:00", "22:00", "22:45", "23:00"]
+  fail_reasons: [dependency, no_time, priority, other]
+  progress: [0, 50, 90, 100]
+
+limits:
+  team_name_min: 3
+  team_name_max: 40
+  display_name_max: 32
+  invite_key_groups: 2
+  invite_key_group_len: 4
+  join_attempts_per_hour: 5
+  max_tasks: 20
+  task_max_len: 200
+  leave_days_ahead: 14
+  min_gap_minutes: 60
+  group_reminder_max: 3
+  large_team: 50
+  message_max_len: 4000
+  session_ttl: 24h
+  stuck_carry_days: 3
+  note_max_len: 1000
+
+outbox:
+  global_per_sec: 25
+  chat_per_sec: 1
+  group_per_min: 20
+  batch: 100
+  max_attempts: 5
+  poll_interval: 200ms
+  retry_backoff: 5s
+  sent_retention: 168h
+
+scheduler:
+  tick: 1m
+  lock_ttl: 30s
+  job_runs_ttl: 2160h
+  batch_teams: 200
+
+# Telegram Mini App: HTTP API + built frontend in the same process. Off while addr and domain are empty.
+# Telegram requires a public HTTPS URL for the Mini App. Either:
+#   - set WEBAPP_DOMAIN (e.g. 5-6-7-8.sslip.io): the process gets its own Let's Encrypt certificate
+#     and listens on https_addr / http_addr itself, no reverse proxy needed; or
+#   - set WEBAPP_ADDR, put a reverse proxy (Caddy, nginx) in front of it and set WEBAPP_URL.
+# Long polling of bot updates is not affected either way.
+webapp:
+  addr: ""
+  domain: ""
+  https_addr: ":443"
+  http_addr: ":80"
+  cert_dir: certs
+  public_url: ""
+  menu_text: "داشبورد"
+  static_dir: web/dist
+  auth_max_age: 24h
+  cors_origins: []
