@@ -26,11 +26,13 @@ import (
 	"taskbot/internal/transport/telegram/notify"
 	"taskbot/internal/transport/telegram/tgapi"
 	"taskbot/internal/transport/telegram/views"
+	"taskbot/internal/usecase/backlog"
 	"taskbot/internal/usecase/checkin"
 	"taskbot/internal/usecase/dailycycle"
 	"taskbot/internal/usecase/leave"
 	"taskbot/internal/usecase/membership"
 	"taskbot/internal/usecase/onboarding"
+	"taskbot/internal/usecase/overview"
 	"taskbot/internal/usecase/ports"
 	"taskbot/internal/usecase/reporting"
 	"taskbot/internal/usecase/settings"
@@ -47,6 +49,8 @@ type Services struct {
 	Checkin    *checkin.Service
 	Leaves     *leave.Service
 	Reports    *reporting.Service
+	Overview   *overview.Service
+	Backlog    *backlog.Service
 }
 
 // NewServices builds all use cases on a store, clock and notifier.
@@ -59,6 +63,8 @@ func NewServices(st ports.Store, c clock.Clock, cfg *config.Config, n ports.Noti
 		Checkin:    checkin.New(st, c, n),
 		Leaves:     leave.New(st, c, cfg, n),
 		Reports:    reporting.New(st, c, cfg, n),
+		Overview:   overview.New(st, c, cfg),
+		Backlog:    backlog.New(st, c, n),
 	}
 }
 
@@ -147,7 +153,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		Cfg: cfg, T: bundle, V: v, Client: client, Limiter: limiter, Store: store,
 		FSM: fsm.NewManager(store, clk, cfg.Limits.SessionTTL), Clock: clk, Log: log,
 		Onboarding: svc.Onboarding, Members: svc.Members, Settings: svc.Settings, Cycle: svc.Cycle,
-		Checkin: svc.Checkin, Leaves: svc.Leaves, Reports: svc.Reports,
+		Checkin: svc.Checkin, Leaves: svc.Leaves, Reports: svc.Reports, Backlog: svc.Backlog,
 	})
 
 	// Only one instance may poll Telegram and run the scheduler: take the leader lock first.
@@ -176,6 +182,17 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	run(func() { purgeLoop(ctx, store, cfg, log) })
 	if cfg.App.HealthAddr != "" {
 		run(func() { serveHealth(ctx, cfg.App.HealthAddr, store, leader, log) })
+	}
+	if cfg.WebApp.Enabled() {
+		api := NewWebApp(cfg, log, clk, client.Username(), svc)
+		for _, srv := range WebAppServers(cfg, api) {
+			run(func() { serveWebApp(ctx, srv, log) })
+		}
+		if cfg.WebApp.PublicURL != "" {
+			if err := client.SetMenuWebApp(ctx, cfg.WebApp.MenuText, cfg.WebApp.PublicURL); err != nil {
+				log.Warn("set mini app menu button", "err", err)
+			}
+		}
 	}
 
 	log.Info("bot started", "workers", cfg.App.Workers)
