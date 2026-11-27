@@ -170,6 +170,7 @@ func CarryFrom(prev *Plan) []task.Task {
 			Progress:    -1,
 			Source:      task.SourceCarried,
 			CarriedDays: t.CarriedDays + 1,
+			ItemID:      t.ItemID,
 		})
 	}
 	return out
