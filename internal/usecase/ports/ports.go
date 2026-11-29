@@ -120,6 +120,9 @@ type Items interface {
 	// TeamItems returns the team's items that are not archived; done items only when finished at or
 	// after doneSince.
 	TeamItems(ctx context.Context, teamID string, doneSince time.Time) ([]*item.Item, error)
+	// MissedDeadlines returns open items of every team whose pick-up or due date is before the
+	// given YYYY-MM-DD and whose alert has not been sent.
+	MissedDeadlines(ctx context.Context, before string) ([]*item.Item, error)
 }
 
 // Store groups all repositories.
@@ -208,7 +211,7 @@ type Notifier interface {
 	ManualReminder(ctx context.Context, t *team.Team, m *member.Membership, date string) error
 	AskPlanNow(ctx context.Context, t *team.Team, m *member.Membership, date string) error
 	// ItemNotice tells "to" about a board change made by actor (kind: assigned, unassigned,
-	// picked, released, review, done, reopened).
+	// picked, released, review, done, reopened, awarded, pick_missed, due_missed, due_missed_owner).
 	ItemNotice(ctx context.Context, t *team.Team, it *item.Item, kind string, actor, to *member.Membership) error
 }
 

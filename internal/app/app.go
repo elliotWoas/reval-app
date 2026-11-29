@@ -180,6 +180,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	run(func() { sched.Loop(ctx, cfg.Scheduler.Tick, leader.Load) })
 	run(func() { sender.Loop(workCtx, leader.Load) })
 	run(func() { purgeLoop(ctx, store, cfg, log) })
+	run(func() { deadlineLoop(ctx, svc.Backlog, leader, log) })
 	if cfg.App.HealthAddr != "" {
 		run(func() { serveHealth(ctx, cfg.App.HealthAddr, store, leader, log) })
 	}
@@ -267,6 +268,24 @@ func purgeLoop(ctx context.Context, ob outbox.Store, cfg *config.Config, log *sl
 	for {
 		if err := ob.PurgeSent(ctx, time.Now().Add(-cfg.Outbox.SentRetention)); err != nil && ctx.Err() == nil {
 			log.Warn("purge outbox", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// deadlineLoop sends board deadline alerts. Only the leader runs it, so alerts go out once.
+func deadlineLoop(ctx context.Context, b *backlog.Service, leader *atomic.Bool, log *slog.Logger) {
+	t := time.NewTicker(10 * time.Minute)
+	defer t.Stop()
+	for {
+		if leader.Load() {
+			if err := b.SweepDeadlines(ctx); err != nil && ctx.Err() == nil {
+				log.Warn("board deadlines", "err", err)
+			}
 		}
 		select {
 		case <-ctx.Done():

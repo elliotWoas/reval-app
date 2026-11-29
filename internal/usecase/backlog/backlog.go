@@ -133,8 +133,12 @@ func (s *Service) Create(ctx context.Context, tm membership.TeamMember, f item.F
 		}
 	}
 	now := s.clock.Now()
-	it := &item.Item{ID: idgen.ID(), TeamID: tm.Team.ID, Status: item.Todo, AssigneeID: assigneeID, CreatedBy: tm.Member.UserID, CreatedAt: now}
-	it.Apply(f, now)
+	today := tm.Team.LocalDate(now)
+	it := &item.Item{ID: idgen.ID(), TeamID: tm.Team.ID, Status: item.Todo, CreatedBy: tm.Member.UserID, CreatedAt: now}
+	it.Apply(f, today, now)
+	if assigneeID != "" {
+		it.Take(assigneeID, today, now)
+	}
 	if err := s.st.CreateItem(ctx, it); err != nil {
 		return nil, err
 	}
@@ -160,7 +164,8 @@ func (s *Service) Update(ctx context.Context, tm membership.TeamMember, itemID s
 	if it.Archived {
 		return nil, item.ErrClosed
 	}
-	it.Apply(f, s.clock.Now())
+	now := s.clock.Now()
+	it.Apply(f, tm.Team.LocalDate(now), now)
 	return it, s.st.SaveItem(ctx, it)
 }
 
@@ -191,11 +196,11 @@ func (s *Service) Assign(ctx context.Context, tm membership.TeamMember, itemID, 
 	}
 	prev := s.member(ctx, it.AssigneeID)
 	now := s.clock.Now()
-	it.AssigneeID = membershipID
-	if membershipID == "" {
-		_ = it.Move(item.Todo, now)
+	if today := tm.Team.LocalDate(now); membershipID == "" {
+		it.Free(today, now)
+	} else {
+		it.Take(membershipID, today, now)
 	}
-	it.UpdatedAt = now
 	if err := s.st.SaveItem(ctx, it); err != nil {
 		return nil, err
 	}
@@ -227,14 +232,20 @@ func (s *Service) Pick(ctx context.Context, tm membership.TeamMember, itemID str
 	if err := s.checkCapacity(ctx, tm.Team, tm.Member.ID); err != nil {
 		return nil, err
 	}
-	ok, err := s.st.ClaimItem(ctx, it.ID, tm.Member.ID, s.clock.Now())
+	now := s.clock.Now()
+	ok, err := s.st.ClaimItem(ctx, it.ID, tm.Member.ID, now)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return nil, item.ErrTaken
 	}
+	// the claim decided who gets it; now start the completion window
 	if it, err = s.load(ctx, tm.Team, itemID); err != nil {
+		return nil, err
+	}
+	it.Take(tm.Member.ID, tm.Team.LocalDate(now), now)
+	if err := s.st.SaveItem(ctx, it); err != nil {
 		return nil, err
 	}
 	_ = s.notify.ItemNotice(ctx, tm.Team, it, "picked", tm.Member, s.owner(ctx, tm.Team))
@@ -254,9 +265,7 @@ func (s *Service) Release(ctx context.Context, tm membership.TeamMember, itemID 
 		return nil, item.ErrClosed
 	}
 	now := s.clock.Now()
-	it.AssigneeID = ""
-	_ = it.Move(item.Todo, now)
-	it.UpdatedAt = now
+	it.Free(tm.Team.LocalDate(now), now)
 	if err := s.st.SaveItem(ctx, it); err != nil {
 		return nil, err
 	}
@@ -311,6 +320,77 @@ func (s *Service) Check(ctx context.Context, tm membership.TeamMember, itemID st
 	it.Checklist[index].Done = done
 	it.UpdatedAt = s.clock.Now()
 	return it, s.st.SaveItem(ctx, it)
+}
+
+// Award gives points for finished work (owner only); the assignee is told.
+func (s *Service) Award(ctx context.Context, tm membership.TeamMember, itemID string, points int) (*item.Item, error) {
+	if !isOwner(tm) {
+		return nil, domain.ErrNotOwner
+	}
+	it, err := s.load(ctx, tm.Team, itemID)
+	if err != nil {
+		return nil, err
+	}
+	if err := it.Award(points, s.clock.Now()); err != nil {
+		return nil, err
+	}
+	if err := s.st.SaveItem(ctx, it); err != nil {
+		return nil, err
+	}
+	_ = s.notify.ItemNotice(ctx, tm.Team, it, "awarded", tm.Member, s.member(ctx, it.AssigneeID))
+	return it, nil
+}
+
+// SweepDeadlines sends one alert per missed deadline: an open item nobody took in time (to the
+// owner) and assigned work past its due date (to the assignee and the owner). It is safe to run
+// often and from a single instance (the leader).
+func (s *Service) SweepDeadlines(ctx context.Context) error {
+	now := s.clock.Now()
+	// a day ahead of UTC covers every team timezone; each team's own date decides below
+	items, err := s.st.MissedDeadlines(ctx, now.Add(24*time.Hour).Format(time.DateOnly))
+	if err != nil {
+		return err
+	}
+	teams := map[string]*team.Team{}
+	var first error
+	for _, it := range items {
+		t, ok := teams[it.TeamID]
+		if !ok {
+			if t, err = s.st.GetTeam(ctx, it.TeamID); err != nil {
+				continue
+			}
+			teams[it.TeamID] = t
+		}
+		if err := s.alert(ctx, t, it, t.LocalDate(now)); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+func (s *Service) alert(ctx context.Context, t *team.Team, it *item.Item, today string) error {
+	pick, due := it.PickMissed(today), it.DueMissed(today)
+	if !pick && !due {
+		return nil
+	}
+	// mark first: a crash after saving loses one alert rather than repeating it forever
+	it.PickAlerted = it.PickAlerted || pick
+	it.DueAlerted = it.DueAlerted || due
+	if err := s.st.SaveItem(ctx, it); err != nil {
+		return err
+	}
+	owner := s.owner(ctx, t)
+	if pick {
+		_ = s.notify.ItemNotice(ctx, t, it, "pick_missed", nil, owner)
+	}
+	if due {
+		assignee := s.member(ctx, it.AssigneeID)
+		_ = s.notify.ItemNotice(ctx, t, it, "due_missed", nil, assignee)
+		if owner != nil && (assignee == nil || owner.ID != assignee.ID) {
+			_ = s.notify.ItemNotice(ctx, t, it, "due_missed_owner", assignee, owner)
+		}
+	}
+	return nil
 }
 
 // Archive removes an item from the board (owner only). Its history in daily plans stays.
