@@ -4,6 +4,7 @@
 package item
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -44,6 +45,8 @@ const (
 	ChecklistMax  = 20
 	CheckTextMax  = 200
 	OpenPerMember = 30 // assigned, not done
+	MaxWindowDays = 90 // longest pick-up or completion window
+	MaxPoints     = 10
 )
 
 // Errors.
@@ -56,6 +59,7 @@ var (
 	ErrTransit   = domain.E("item_transition")
 	ErrTooMany   = domain.E("item_too_many")
 	ErrNotMember = domain.E("item_not_member")
+	ErrAward     = domain.E("item_award")
 )
 
 // Check is one line of the definition of done.
@@ -73,7 +77,6 @@ type Item struct {
 	Checklist   []Check    `bson:"checklist,omitempty"`
 	Priority    string     `bson:"priority"`
 	Size        string     `bson:"size,omitempty"`
-	DueDate     string     `bson:"dueDate,omitempty"` // YYYY-MM-DD, team local
 	Status      string     `bson:"status"`
 	AssigneeID  string     `bson:"assigneeId,omitempty"` // membership id; empty = open for anyone to pick
 	CreatedBy   int64      `bson:"createdBy"`
@@ -82,6 +85,22 @@ type Item struct {
 	StartedAt   *time.Time `bson:"startedAt,omitempty"`
 	DoneAt      *time.Time `bson:"doneAt,omitempty"`
 	Archived    bool       `bson:"archived"`
+
+	// Deadlines. The owner sets windows in days; the dates follow from them. Dates are team-local
+	// YYYY-MM-DD and mean "the last day": a deadline is missed once that day has passed.
+	PickDays   int    `bson:"pickDays,omitempty"`   // days an open item may wait to be taken (0 = no limit)
+	DoneDays   int    `bson:"doneDays,omitempty"`   // days to finish, counted from when it is taken (0 = no limit)
+	PickBy     string `bson:"pickBy,omitempty"`     // last day to take it, while open
+	AssignedOn string `bson:"assignedOn,omitempty"` // day the current assignee got it
+	DueDate    string `bson:"dueDate,omitempty"`    // last day to finish, while assigned
+
+	// Points: the owner sets the most the item is worth and awards 0..Points once it is done.
+	Points  int  `bson:"points,omitempty"`
+	Awarded *int `bson:"awarded,omitempty"`
+
+	// One alert per missed deadline; reset whenever the deadline restarts.
+	PickAlerted bool `bson:"pickAlerted,omitempty"`
+	DueAlerted  bool `bson:"dueAlerted,omitempty"`
 }
 
 // Fields are the owner-editable fields.
@@ -91,7 +110,9 @@ type Fields struct {
 	Checklist   []string // lines; existing done marks are kept by text
 	Priority    string
 	Size        string
-	DueDate     string
+	PickDays    int // 0 = no limit
+	DoneDays    int // 0 = no limit
+	Points      int // 0 = no points
 }
 
 // Normalize trims and validates fields.
@@ -110,10 +131,8 @@ func (f Fields) Normalize() (Fields, error) {
 	if !slices.Contains([]string{Urgent, High, Normal}, f.Priority) || !slices.Contains([]string{"", Small, Medium, Large}, f.Size) {
 		return f, ErrField
 	}
-	if f.DueDate != "" {
-		if _, err := time.Parse("2006-01-02", f.DueDate); err != nil {
-			return f, ErrField
-		}
+	if !between(f.PickDays, 0, MaxWindowDays) || !between(f.DoneDays, 0, MaxWindowDays) || !between(f.Points, 0, MaxPoints) {
+		return f, ErrField
 	}
 	var lines []string
 	for _, l := range f.Checklist {
@@ -134,17 +153,100 @@ func (f Fields) Normalize() (Fields, error) {
 }
 
 // Apply copies normalized fields, keeping the done mark of checklist lines that did not change.
-func (it *Item) Apply(f Fields, now time.Time) {
+// A changed window restarts its deadline from today.
+func (it *Item) Apply(f Fields, today string, now time.Time) {
 	done := map[string]bool{}
 	for _, c := range it.Checklist {
 		done[c.Text] = c.Done
 	}
-	it.Title, it.Description, it.Priority, it.Size, it.DueDate = f.Title, f.Description, f.Priority, f.Size, f.DueDate
+	it.Title, it.Description, it.Priority, it.Size = f.Title, f.Description, f.Priority, f.Size
 	it.Checklist = nil
 	for _, l := range f.Checklist {
 		it.Checklist = append(it.Checklist, Check{Text: l, Done: done[l]})
 	}
+	if f.PickDays != it.PickDays {
+		it.PickDays = f.PickDays
+		if it.AssigneeID == "" {
+			it.restartPick(today)
+		}
+	}
+	if f.DoneDays != it.DoneDays {
+		it.DoneDays = f.DoneDays
+		if it.AssigneeID != "" {
+			it.restartDue(cmp.Or(it.AssignedOn, today))
+		}
+	}
+	it.Points = f.Points
+	if it.Awarded != nil && *it.Awarded > it.Points {
+		it.Awarded = &it.Points
+	}
 	it.UpdatedAt = now
+}
+
+// Take gives the item to a member and starts the completion window.
+func (it *Item) Take(membershipID, today string, now time.Time) {
+	it.AssigneeID, it.AssignedOn = membershipID, today
+	it.restartDue(today)
+	it.UpdatedAt = now
+}
+
+// Free puts the item back in the open pool: back to "to do", pick-up window restarted.
+func (it *Item) Free(today string, now time.Time) {
+	it.AssigneeID, it.AssignedOn = "", ""
+	_ = it.Move(Todo, now)
+	it.restartPick(today)
+	it.DueAlerted = false
+	if it.DoneDays > 0 {
+		it.DueDate = ""
+	}
+	it.UpdatedAt = now
+}
+
+// restartPick sets the last day to take the item, counted from today.
+func (it *Item) restartPick(today string) {
+	it.PickBy, it.PickAlerted = "", false
+	if it.PickDays > 0 {
+		it.PickBy = addDays(today, it.PickDays)
+	}
+}
+
+// restartDue sets the last day to finish, counted from the day it was taken. Items without a
+// completion window keep any due date they already had.
+func (it *Item) restartDue(from string) {
+	it.DueAlerted = false
+	if it.DoneDays > 0 {
+		it.DueDate = addDays(from, it.DoneDays)
+	}
+}
+
+// PickMissed reports an open item nobody took in time whose alert is still to be sent.
+func (it *Item) PickMissed(today string) bool {
+	return it.Open() && it.AssigneeID == "" && it.PickBy != "" && it.PickBy < today && !it.PickAlerted
+}
+
+// DueMissed reports assigned, unfinished work past its due date whose alert is still to be sent.
+func (it *Item) DueMissed(today string) bool {
+	return it.Open() && it.AssigneeID != "" && it.DueDate != "" && it.DueDate < today && !it.DueAlerted
+}
+
+// OnTime reports whether finished work met its due date; nil when there was none or it is not done.
+// doneDay is the team-local day it was finished.
+func (it *Item) OnTime(doneDay string) *bool {
+	if it.Status != Done || it.DueDate == "" || doneDay == "" {
+		return nil
+	}
+	ok := doneDay <= it.DueDate
+	return &ok
+}
+
+// Award gives points for finished work: 0..Points, and can be changed later.
+func (it *Item) Award(points int, now time.Time) error {
+	if it.Status != Done || it.Points == 0 || !between(points, 0, it.Points) {
+		return ErrAward
+	}
+	it.Awarded = &points
+	it.UpdatedAt = now
+	return nil
 }
 
 // Open reports whether the item is still to be finished.
@@ -163,6 +265,9 @@ func (it *Item) Move(status string, now time.Time) error {
 	}
 	if status != Todo && it.AssigneeID == "" {
 		return ErrTransit // someone has to own work in progress
+	}
+	if it.Status == Done {
+		it.Awarded = nil // reopened work is judged again when it is done again
 	}
 	it.Status = status
 	switch status {
@@ -213,22 +318,40 @@ func PriorityRank(p string) int {
 	return 2
 }
 
-// SortBoard orders items by priority, then due date (earliest first, none last), then age.
+// Deadline is the next date that matters: the due date once taken, the pick-up date while open.
+func (it *Item) Deadline() string {
+	if it.AssigneeID != "" {
+		return it.DueDate
+	}
+	return it.PickBy
+}
+
+// SortBoard orders items by priority, then deadline (earliest first, none last), then age.
 func SortBoard(items []*Item) {
 	slices.SortStableFunc(items, func(a, b *Item) int {
 		if r := PriorityRank(a.Priority) - PriorityRank(b.Priority); r != 0 {
 			return r
 		}
+		da, db := a.Deadline(), b.Deadline()
 		switch {
-		case a.DueDate != b.DueDate && a.DueDate == "":
+		case da != db && da == "":
 			return 1
-		case a.DueDate != b.DueDate && b.DueDate == "":
+		case da != db && db == "":
 			return -1
-		case a.DueDate < b.DueDate:
-			return -1
-		case a.DueDate > b.DueDate:
-			return 1
+		case da != db:
+			return strings.Compare(da, db)
 		}
 		return a.CreatedAt.Compare(b.CreatedAt)
 	})
+}
+
+func between(n, lo, hi int) bool { return n >= lo && n <= hi }
+
+// addDays shifts a YYYY-MM-DD date.
+func addDays(date string, n int) string {
+	t, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		return date
+	}
+	return t.AddDate(0, 0, n).Format(time.DateOnly)
 }
