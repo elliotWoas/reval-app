@@ -686,3 +686,20 @@ func (s *Store) TeamItems(_ context.Context, teamID string, doneSince time.Time)
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
 	return out, nil
 }
+
+func (s *Store) MissedDeadlines(_ context.Context, before string) ([]*item.Item, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*item.Item
+	for _, it := range s.items {
+		if it.Archived || it.Status == item.Done {
+			continue
+		}
+		pick := it.AssigneeID == "" && it.PickBy != "" && it.PickBy < before && !it.PickAlerted
+		due := it.AssigneeID != "" && it.DueDate != "" && it.DueDate < before && !it.DueAlerted
+		if pick || due {
+			out = append(out, clone(it))
+		}
+	}
+	return out, nil
+}

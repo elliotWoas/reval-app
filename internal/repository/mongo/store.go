@@ -309,6 +309,13 @@ func (s *Store) TeamItems(ctx context.Context, teamID string, doneSince time.Tim
 	}), d("createdAt", 1))
 }
 
+func (s *Store) MissedDeadlines(ctx context.Context, before string) ([]*item.Item, error) {
+	return findAll[item.Item](ctx, s.c(colItems), d("archived", false, "status", d("$ne", item.Done), "$or", bson.A{
+		d("assigneeId", d("$in", bson.A{nil, ""}), "pickBy", d("$gt", "", "$lt", before), "pickAlerted", d("$ne", true)),
+		d("assigneeId", d("$nin", bson.A{nil, ""}), "dueDate", d("$gt", "", "$lt", before), "dueAlerted", d("$ne", true)),
+	}), nil)
+}
+
 // ---- weekly stats
 
 func (s *Store) SaveWeekly(ctx context.Context, ws []stats.Weekly) error {
