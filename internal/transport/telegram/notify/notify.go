@@ -375,7 +375,18 @@ func (n *Notifier) ItemNotice(ctx context.Context, t *team.Team, it *item.Item, 
 	if actor != nil {
 		name = actor.DisplayName
 	}
-	text := n.v.Header(t, n.multi(ctx, to.UserID)) + n.t("board."+kind, "title", it.Title, "name", name)
+	date, points := it.DueDate, ""
+	if kind == "pick_missed" {
+		date = it.PickBy
+	}
+	if date != "" {
+		date = render.Date(date)
+	}
+	if it.Awarded != nil {
+		points = render.Num(*it.Awarded)
+	}
+	text := n.v.Header(t, n.multi(ctx, to.UserID)) +
+		n.t("board."+kind, "title", it.Title, "name", name, "date", date, "points", points, "max", render.Num(it.Points))
 	if kind == "assigned" {
 		switch it.Priority {
 		case item.Urgent, item.High:
@@ -383,6 +394,9 @@ func (n *Notifier) ItemNotice(ctx context.Context, t *team.Team, it *item.Item, 
 		}
 		if it.DueDate != "" {
 			text += "\n" + n.t("board.due", "date", render.Date(it.DueDate))
+		}
+		if it.Points > 0 {
+			text += "\n" + n.t("board.points", "max", render.Num(it.Points))
 		}
 	}
 	mk := ""

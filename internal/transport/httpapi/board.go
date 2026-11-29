@@ -23,7 +23,13 @@ type itemDTO struct {
 	Checklist    []checkDTO `json:"checklist"`
 	Priority     string     `json:"priority"`
 	Size         string     `json:"size,omitempty"`
-	DueDate      string     `json:"dueDate,omitempty"`
+	PickDays     int        `json:"pickDays"`
+	DoneDays     int        `json:"doneDays"`
+	PickBy       string     `json:"pickBy,omitempty"`  // last day to take it, while open
+	DueDate      string     `json:"dueDate,omitempty"` // last day to finish, while assigned
+	Points       int        `json:"points"`
+	Awarded      *int       `json:"awarded,omitempty"`
+	OnTime       *bool      `json:"onTime,omitempty"` // finished work met its due date
 	Status       string     `json:"status"`
 	AssigneeID   string     `json:"assigneeId,omitempty"`
 	AssigneeName string     `json:"assigneeName,omitempty"`
@@ -51,12 +57,15 @@ type itemReq struct {
 	Checklist   []string `json:"checklist"`
 	Priority    string   `json:"priority"`
 	Size        string   `json:"size"`
-	DueDate     string   `json:"dueDate"`
+	PickDays    int      `json:"pickDays"`
+	DoneDays    int      `json:"doneDays"`
+	Points      int      `json:"points"`
 	AssigneeID  string   `json:"assigneeId"`
 }
 
 func (r itemReq) fields() item.Fields {
-	return item.Fields{Title: r.Title, Description: r.Description, Checklist: r.Checklist, Priority: r.Priority, Size: r.Size, DueDate: r.DueDate}
+	return item.Fields{Title: r.Title, Description: r.Description, Checklist: r.Checklist, Priority: r.Priority, Size: r.Size,
+		PickDays: r.PickDays, DoneDays: r.DoneDays, Points: r.Points}
 }
 
 func (s *Server) boardView(r *http.Request, tm membership.TeamMember) (boardDTO, error) {
@@ -73,8 +82,13 @@ func (s *Server) boardView(r *http.Request, tm membership.TeamMember) (boardDTO,
 	}
 	for _, it := range b.Items {
 		d := itemDTO{ID: it.ID, Title: it.Title, Description: it.Description, Checklist: make([]checkDTO, 0, len(it.Checklist)),
-			Priority: it.Priority, Size: it.Size, DueDate: it.DueDate, Status: it.Status, AssigneeID: it.AssigneeID,
+			Priority: it.Priority, Size: it.Size, Status: it.Status, AssigneeID: it.AssigneeID,
+			PickDays: it.PickDays, DoneDays: it.DoneDays, PickBy: it.PickBy, DueDate: it.DueDate,
+			Points: it.Points, Awarded: it.Awarded,
 			AssigneeName: names[it.AssigneeID], CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt, StartedAt: it.StartedAt, DoneAt: it.DoneAt}
+		if it.DoneAt != nil {
+			d.OnTime = it.OnTime(tm.Team.LocalDate(*it.DoneAt))
+		}
 		for _, c := range it.Checklist {
 			d.Checklist = append(d.Checklist, checkDTO{Text: c.Text, Done: c.Done})
 		}
@@ -192,6 +206,14 @@ func (s *Server) boardRoutes(handle func(string, apiHandler)) {
 			return errBadRequest
 		}
 		_, err := s.Backlog.Check(r.Context(), tm, id, int(idx), done)
+		return err
+	}))
+	handle("POST /api/v1/teams/{team}/items/{item}/award", s.itemAction(func(r *http.Request, tm membership.TeamMember, id string, b map[string]any) error {
+		n, ok := b["points"].(float64)
+		if !ok || n != float64(int(n)) {
+			return errBadRequest
+		}
+		_, err := s.Backlog.Award(r.Context(), tm, id, int(n))
 		return err
 	}))
 	handle("POST /api/v1/teams/{team}/items/{item}/archive", s.itemAction(func(r *http.Request, tm membership.TeamMember, id string, _ map[string]any) error {
