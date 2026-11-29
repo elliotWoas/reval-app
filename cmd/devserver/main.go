@@ -203,18 +203,17 @@ func seedBoard(ctx context.Context, st *memory.Store, svc *app.Services, t *team
 		return membership.TeamMember{Team: t, Member: m}
 	}
 	owner := tm(ownerID)
-	today := t.LocalDate(time.Now())
 	specs := []struct {
 		f      item.Fields
 		to     int64
 		status string
 	}{
-		{item.Fields{Title: "طراحی صفحه پرداخت", Priority: item.Urgent, DueDate: team.AddDays(today, 2), Size: item.Large,
+		{item.Fields{Title: "طراحی صفحه پرداخت", Priority: item.Urgent, DoneDays: 2, Points: 8, Size: item.Large,
 			Description: "صفحه پرداخت با درگاه جدید، نسخه موبایل اول.", Checklist: []string{"طرح اولیه", "تأیید مدیر محصول", "نسخه نهایی در فیگما"}}, saraID, item.Doing},
-		{item.Fields{Title: "رفع باگ همگام‌سازی سفارش‌ها", Priority: item.High, DueDate: team.AddDays(today, -1), Size: item.Medium}, rezaID, item.Doing},
+		{item.Fields{Title: "رفع باگ همگام‌سازی سفارش‌ها", Priority: item.High, DoneDays: 3, Points: 5, Size: item.Medium}, rezaID, item.Doing},
 		{item.Fields{Title: "نوشتن تست‌های سرویس پرداخت", Priority: item.Normal, Size: item.Medium, Checklist: []string{"تست واحد", "تست یکپارچه"}}, minaID, item.Review},
-		{item.Fields{Title: "به‌روزرسانی مستندات API", Priority: item.Normal, Size: item.Small}, 0, item.Todo},
-		{item.Fields{Title: "بهینه‌سازی کوئری گزارش ماهانه", Priority: item.High, DueDate: team.AddDays(today, 5)}, 0, item.Todo},
+		{item.Fields{Title: "به‌روزرسانی مستندات API", Priority: item.Normal, Size: item.Small, PickDays: 2, Points: 3}, 0, item.Todo},
+		{item.Fields{Title: "بهینه‌سازی کوئری گزارش ماهانه", Priority: item.High, PickDays: 1, DoneDays: 7, Points: 10}, 0, item.Todo},
 		{item.Fields{Title: "جلسه بازخورد با پشتیبانی", Priority: item.Normal}, ownerID, item.Todo},
 		{item.Fields{Title: "راه‌اندازی مانیتورینگ خطا", Priority: item.Normal, Size: item.Small}, rezaID, item.Done},
 	}

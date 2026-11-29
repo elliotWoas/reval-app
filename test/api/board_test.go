@@ -52,7 +52,7 @@ func TestBoardFlow(t *testing.T) {
 	}
 	before := len(e.Client.To(sara))
 	code := e.call(owner, "POST", e.url("/items"), map[string]any{
-		"title": "صفحه پرداخت", "priority": "urgent", "dueDate": "2026-11-18",
+		"title": "صفحه پرداخت", "priority": "urgent", "doneDays": 4, "points": 8,
 		"checklist": []string{"طراحی", "تست"}, "assigneeId": saraID,
 	}, &b)
 	if code != 200 || !b.CanManage {
@@ -209,5 +209,89 @@ func TestBoardInMorningMessage(t *testing.T) {
 	it, _ := e.Store.GetItem(t.Context(), itemID)
 	if it.Status != "doing" {
 		t.Fatalf("item not started: %s", it.Status)
+	}
+}
+
+func TestBoardDeadlinesAndPoints(t *testing.T) {
+	// Saturday 14 Nov 2026, 10:00 Tehran
+	e := setup(t, testkit.Tehran(2026, 11, 14, 10, 0))
+	type item struct {
+		ID, Title, PickBy, DueDate string
+		Points                     int
+		Awarded                    *int
+		OnTime                     *bool
+	}
+	var b struct{ Items []item }
+	find := func(title string) item {
+		for _, it := range b.Items {
+			if it.Title == title {
+				return it
+			}
+		}
+		t.Fatalf("item %q not on the board", title)
+		return item{}
+	}
+
+	// open item: one day to take it, a week to finish once taken, worth up to 10 points
+	e.call(owner, "POST", e.url("/items"), map[string]any{"title": "ورود با کد", "pickDays": 1, "doneDays": 7, "points": 10}, &b)
+	e.call(owner, "POST", e.url("/items"), map[string]any{"title": "کسی برنداشت", "pickDays": 1}, &b)
+	if it := find("ورود با کد"); it.PickBy != "2026-11-15" || it.DueDate != "" || it.Points != 10 {
+		t.Fatalf("open item deadlines: %+v", it)
+	}
+	var m map[string]any
+	if code := e.call(owner, "POST", e.url("/items"), map[string]any{"title": "x", "points": 11}, &m); code != http.StatusUnprocessableEntity {
+		t.Fatalf("11 points accepted: %d", code)
+	}
+
+	// taking it starts the completion window
+	id := find("ورود با کد").ID
+	e.call(sara, "POST", e.url("/items/%s/pick", id), struct{}{}, &b)
+	if it := find("ورود با کد"); it.DueDate != "2026-11-21" {
+		t.Fatalf("due date after pick: %+v", it)
+	}
+
+	// day 2: the other item was never taken -> the owner hears once
+	e.Clock.Set(testkit.Tehran(2026, 11, 16, 10, 0))
+	if err := e.Svc.Backlog.SweepDeadlines(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	e.Flush()
+	if e.Client.Count(owner, "برداشته نشد") != 1 {
+		t.Fatal("owner was not told about the missed pick-up")
+	}
+	_ = e.Svc.Backlog.SweepDeadlines(t.Context())
+	e.Flush()
+	if e.Client.Count(owner, "برداشته نشد") != 1 {
+		t.Fatal("pick-up alert repeated")
+	}
+
+	// a week later sara's work is overdue -> both hear once
+	e.Clock.Set(testkit.Tehran(2026, 11, 22, 10, 0))
+	_ = e.Svc.Backlog.SweepDeadlines(t.Context())
+	_ = e.Svc.Backlog.SweepDeadlines(t.Context())
+	e.Flush()
+	if e.Client.Count(sara, "گذشت") != 1 || e.Client.Count(owner, "که دست") != 1 {
+		t.Fatalf("overdue alerts: sara %d owner %d", e.Client.Count(sara, "گذشت"), e.Client.Count(owner, "که دست"))
+	}
+
+	// points only for done work, only by the owner, at most the item's value
+	if code := e.call(owner, "POST", e.url("/items/%s/award", id), map[string]int{"points": 5}, &m); code != http.StatusUnprocessableEntity || errCode(m) != "item_award" {
+		t.Fatalf("award before done: %d %v", code, m)
+	}
+	e.call(sara, "POST", e.url("/items/%s/move", id), map[string]string{"status": "done"}, &b)
+	if it := find("ورود با کد"); it.OnTime == nil || *it.OnTime {
+		t.Fatalf("late delivery not marked: %+v", it)
+	}
+	if code := e.call(sara, "POST", e.url("/items/%s/award", id), map[string]int{"points": 10}, &m); code != http.StatusForbidden {
+		t.Fatalf("member awarded points: %d", code)
+	}
+	if code := e.call(owner, "POST", e.url("/items/%s/award", id), map[string]int{"points": 11}, &m); code != http.StatusUnprocessableEntity {
+		t.Fatalf("award above the value: %d", code)
+	}
+	if code := e.call(owner, "POST", e.url("/items/%s/award", id), map[string]int{"points": 7}, &b); code != 200 || *find("ورود با کد").Awarded != 7 {
+		t.Fatalf("award: %d %+v", code, find("ورود با کد"))
+	}
+	if e.Client.Count(sara, "۷ از ۱۰ امتیاز") != 1 {
+		t.Fatal("sara was not told about her points")
 	}
 }
