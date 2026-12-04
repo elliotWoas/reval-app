@@ -1,0 +1,147 @@
+@import "tailwindcss";
+@import "@fontsource-variable/vazirmatn";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Design tokens. Cool neutrals with one accent: firoozeh (turquoise).
+ * Status colors are reserved for task outcomes and never used as decoration.
+ */
+:root {
+  --background: #f5f7f6;
+  --surface: #ffffff;
+  --surface-2: #eef2f0;
+  --foreground: #18201d;
+  --muted-foreground: #5f6b66;
+  --faint: #8b9691;
+  --border: #e1e7e4;
+  --input: #d6ded9;
+  --ring: #0e7c73;
+  --accent: #0e7c73;
+  --accent-foreground: #ffffff;
+  --accent-soft: #e2f3f0;
+  --done: #1f8a4c;
+  --done-soft: #e3f4ea;
+  --partial: #b0761a;
+  --partial-soft: #faf0dc;
+  --missed: #c0453c;
+  --missed-soft: #fbe7e5;
+  --overlay: rgb(16 22 20 / 0.36);
+  --shadow: 0 1px 2px rgb(16 22 20 / 0.05), 0 8px 24px -12px rgb(16 22 20 / 0.12);
+  color-scheme: light;
+}
+
+.dark {
+  --background: #0e1312;
+  --surface: #151c1a;
+  --surface-2: #1c2522;
+  --foreground: #e5ece9;
+  --muted-foreground: #95a29c;
+  --faint: #6c7974;
+  --border: #24302c;
+  --input: #2f3c37;
+  --ring: #43c2b2;
+  --accent: #43c2b2;
+  --accent-foreground: #06201c;
+  --accent-soft: #15302c;
+  --done: #4cc27f;
+  --done-soft: #15291f;
+  --partial: #e0a64a;
+  --partial-soft: #2c2315;
+  --missed: #ee7a70;
+  --missed-soft: #2f1a18;
+  --overlay: rgb(0 0 0 / 0.55);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -14px rgb(0 0 0 / 0.6);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: "Vazirmatn Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-faint: var(--faint);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-soft: var(--accent-soft);
+  --color-done: var(--done);
+  --color-done-soft: var(--done-soft);
+  --color-partial: var(--partial);
+  --color-partial-soft: var(--partial-soft);
+  --color-missed: var(--missed);
+  --color-missed-soft: var(--missed-soft);
+  --shadow-float: var(--shadow);
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.6;
+    font-feature-settings: "ss01";
+    overscroll-behavior-y: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Safe areas: device insets plus Telegram's own (fullscreen mode) */
+@utility pt-safe {
+  padding-top: max(env(safe-area-inset-top), calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)));
+}
+@utility pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), var(--tg-safe-area-inset-bottom, 0px));
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}

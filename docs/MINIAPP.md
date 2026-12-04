@@ -27,7 +27,7 @@ summaries. The Mini App is the visual side of the same data. It opens from the b
 | Screen | What a user can do |
 | --- | --- |
 | **Today** | See where the team day stands on a timeline (morning, plan deadline, check-ins, evening report, summary). Write or rewrite today's plan, add yesterday's unfinished tasks, mark tasks done with one tap, set progress, mark tasks partly done or not done with a reason, say "I'm stuck", send the evening report. |
-| **Board** | The team's work: tasks the owner defines (title, description, definition-of-done checklist, priority, size, due date), in four columns: to do, in progress, review, done. The owner assigns a task or leaves it open; any member can pick an open task. Filters: all, mine, open. |
+| **Board** | The team's work: tasks the owner defines (title, description, definition-of-done checklist, priority, size, deadlines, points), in four columns: to do, in progress, review, done. The owner assigns a task or leaves it open; any member can pick an open task. Filters: all, mine, open. |
 | **History** | A month calendar (Solar Hijri in Persian, Gregorian in English) with a status dot per day. Tap a day to see its plan, outcomes and note. |
 | **Reports** | Weekly completion rate, punctuality, on-time streak, leave days, tasks per day, reasons tasks were not done, tasks carried over for several days. Every figure says how it is calculated. |
 | **Team** | Owners: every member's day, reminders, notes on tasks, leave approval, the team week, the invite key. Members: only an anonymous team total. |
@@ -54,6 +54,25 @@ Rules, enforced on the server (`internal/usecase/backlog`):
 | Pick an open task | Any active member (if two pick at once, exactly one gets it) |
 | Move a task, tick its checklist | Its assignee or the owner |
 | Give a task back to the open pool | Its assignee |
+
+### Deadlines and points
+
+Each task can have two windows and a points value, all optional:
+
+| Setting | Meaning |
+| --- | --- |
+| Time to pick up (1, 2, 3 days, 1 week) | An open task must be taken by then. If nobody takes it, the owner is told once. |
+| Time to finish (1, 3 days, 1 or 2 weeks) | Counted from the day someone takes the task: the due date is set at pick-up (or at assignment). If it passes before the task is done, the member and the owner are told once. |
+| Points (1 to 10) | The most the task is worth. |
+
+When a task is done, the owner awards points from 0 up to its value, for example 5 for work delivered on
+time and 7 for work beyond expectations. The task shows whether it was delivered on time or late, so the
+award can reflect it. The member gets a message with the points. Reopening a task clears its award; it
+is awarded again when it is done again. Giving a task back restarts its pick-up window.
+
+Deadline alerts come from a background check every 10 minutes on the leader instance
+(`backlog.SweepDeadlines`). Dates are the team's local days, and a deadline is missed once its last day
+has passed.
 
 Work in progress always has an owner: a task without an assignee can only be in **to do**. A member can hold at
 most 30 unfinished tasks. Finished tasks stay on the board for two weeks; removed tasks are archived, not
@@ -547,6 +566,7 @@ Board:
 | `POST /teams/{team}/items/{id}/release` | Give it back (`backlog.Release`) |
 | `POST /teams/{team}/items/{id}/move` | `{"status": "todo" \| "doing" \| "review" \| "done"}` (`backlog.Move`) |
 | `POST /teams/{team}/items/{id}/check` | `{"index": 0, "done": true}` checklist line (`backlog.Check`) |
+| `POST /teams/{team}/items/{id}/award` | Owner: `{"points": 7}` for done work, 0 up to the task's value (`backlog.Award`) |
 | `POST /teams/{team}/items/{id}/archive` | Owner: remove from the board (`backlog.Archive`) |
 | `POST /teams/{team}/plan/items` | `{"itemIds": [...]}` add own tasks to today's plan (`backlog.PlanTasks` + `dailycycle.SubmitTasks`) |
 
