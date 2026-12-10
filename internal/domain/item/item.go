@@ -60,6 +60,8 @@ var (
 	ErrTooMany   = domain.E("item_too_many")
 	ErrNotMember = domain.E("item_not_member")
 	ErrAward     = domain.E("item_award")
+	ErrChecklist = domain.E("item_award_checklist")
+	ErrChanged   = domain.E("item_changed")
 )
 
 // Check is one line of the definition of done.
@@ -83,8 +85,10 @@ type Item struct {
 	CreatedAt   time.Time  `bson:"createdAt"`
 	UpdatedAt   time.Time  `bson:"updatedAt"`
 	StartedAt   *time.Time `bson:"startedAt,omitempty"`
+	ReviewAt    *time.Time `bson:"reviewAt,omitempty"`
 	DoneAt      *time.Time `bson:"doneAt,omitempty"`
 	Archived    bool       `bson:"archived"`
+	Revision    int64      `bson:"revision,omitempty"`
 
 	// Deadlines. The owner sets windows in days; the dates follow from them. Dates are team-local
 	// YYYY-MM-DD and mean "the last day": a deadline is missed once that day has passed.
@@ -101,6 +105,12 @@ type Item struct {
 	// One alert per missed deadline; reset whenever the deadline restarts.
 	PickAlerted bool `bson:"pickAlerted,omitempty"`
 	DueAlerted  bool `bson:"dueAlerted,omitempty"`
+}
+
+// PointTotals holds a member's points from two consecutive periods.
+type PointTotals struct {
+	Current  int `bson:"current"`
+	Previous int `bson:"previous"`
 }
 
 // Fields are the owner-editable fields.
@@ -185,6 +195,9 @@ func (it *Item) Apply(f Fields, today string, now time.Time) {
 
 // Take gives the item to a member and starts the completion window.
 func (it *Item) Take(membershipID, today string, now time.Time) {
+	if it.AssigneeID != membershipID {
+		it.ReviewAt = nil
+	}
 	it.AssigneeID, it.AssignedOn = membershipID, today
 	it.restartDue(today)
 	it.UpdatedAt = now
@@ -229,24 +242,60 @@ func (it *Item) DueMissed(today string) bool {
 	return it.Open() && it.AssigneeID != "" && it.DueDate != "" && it.DueDate < today && !it.DueAlerted
 }
 
-// OnTime reports whether finished work met its due date; nil when there was none or it is not done.
-// doneDay is the team-local day it was finished.
-func (it *Item) OnTime(doneDay string) *bool {
-	if it.Status != Done || it.DueDate == "" || doneDay == "" {
+// DeliveryTime falls back to completion for work without a review timestamp.
+func (it *Item) DeliveryTime() *time.Time {
+	if it.ReviewAt != nil {
+		return it.ReviewAt
+	}
+	return it.DoneAt
+}
+
+// OnTime reports whether submitted work met its due date. submittedDay is team-local.
+func (it *Item) OnTime(submittedDay string) *bool {
+	if (it.Status != Review && it.Status != Done) || it.DueDate == "" || submittedDay == "" {
 		return nil
 	}
-	ok := doneDay <= it.DueDate
+	ok := submittedDay <= it.DueDate
 	return &ok
 }
 
 // Award gives points for finished work: 0..Points, and can be changed later.
 func (it *Item) Award(points int, now time.Time) error {
+	if it.Archived {
+		return ErrClosed
+	}
 	if it.Status != Done || it.Points == 0 || !between(points, 0, it.Points) {
 		return ErrAward
 	}
 	it.Awarded = &points
 	it.UpdatedAt = now
 	return nil
+}
+
+// Approve completes reviewed work and sets its score. A retry preserves the recorded award.
+func (it *Item) Approve(loc *time.Location, now time.Time) error {
+	if it.Archived {
+		return ErrClosed
+	}
+	if it.Awarded != nil {
+		return nil
+	}
+	if (it.Status != Review && it.Status != Done) || it.Points == 0 || it.AssigneeID == "" {
+		return ErrAward
+	}
+	if done, total := it.ChecklistProgress(); done != total {
+		return ErrChecklist
+	}
+	if err := it.Move(Done, now); err != nil {
+		return err
+	}
+	points := it.Points
+	if submitted := it.DeliveryTime(); submitted != nil {
+		if onTime := it.OnTime(submitted.In(loc).Format(time.DateOnly)); onTime != nil && !*onTime {
+			points--
+		}
+	}
+	return it.Award(points, now)
 }
 
 // Open reports whether the item is still to be finished.
@@ -272,12 +321,15 @@ func (it *Item) Move(status string, now time.Time) error {
 	it.Status = status
 	switch status {
 	case Todo:
-		it.StartedAt, it.DoneAt = nil, nil
+		it.StartedAt, it.ReviewAt, it.DoneAt = nil, nil, nil
 	case Doing, Review:
 		if it.StartedAt == nil {
 			it.StartedAt = &now
 		}
-		it.DoneAt = nil
+		it.ReviewAt, it.DoneAt = nil, nil
+		if status == Review {
+			it.ReviewAt = &now
+		}
 	case Done:
 		if it.StartedAt == nil {
 			it.StartedAt = &now

@@ -295,3 +295,66 @@ func TestBoardDeadlinesAndPoints(t *testing.T) {
 		t.Fatal("sara was not told about her points")
 	}
 }
+
+func TestBoardApprovalAndPointPeriods(t *testing.T) {
+	e := setup(t, testkit.Tehran(2026, 11, 20, 10, 0))
+	var b boardResp
+	var errBody map[string]any
+	var summary struct {
+		Start, End        string
+		Current, Previous int
+	}
+	saraID := e.membershipID(sara)
+	callOK := func(userID int64, path string, body any) {
+		t.Helper()
+		if code := e.call(userID, "POST", path, body, &b); code != http.StatusOK {
+			t.Fatalf("%s: %d", path, code)
+		}
+	}
+	checkPoints := func(userID int64, current, previous int) {
+		t.Helper()
+		if code := e.call(userID, "GET", e.url("/points"), nil, &summary); code != http.StatusOK ||
+			summary.Start != "2026-11-21" || summary.End != "2026-12-04" || summary.Current != current || summary.Previous != previous {
+			t.Fatalf("points: %d %+v", code, summary)
+		}
+	}
+	callOK(owner, e.url("/items"), map[string]any{"title": "Previous", "assigneeId": saraID, "points": 4})
+	oldID, _, _ := b.item("Previous")
+	callOK(sara, e.url("/items/%s/move", oldID), map[string]string{"status": "done"})
+	callOK(owner, e.url("/items/%s/award", oldID), map[string]int{"points": 4})
+
+	e.Clock.Set(testkit.Tehran(2026, 11, 21, 12, 0))
+	callOK(owner, e.url("/items"), map[string]any{
+		"title": "Scored", "assigneeId": saraID, "points": 8, "doneDays": 1, "checklist": []string{"Tests pass"},
+	})
+	id, _, _ := b.item("Scored")
+	movePath := e.url("/items/%s/move", id)
+	awardPath := e.url("/items/%s/award", id)
+	auto := map[string]bool{"auto": true}
+	callOK(sara, movePath, map[string]string{"status": "review"})
+	if code := e.call(sara, "POST", awardPath, auto, &errBody); code != http.StatusForbidden {
+		t.Fatalf("member approved work: %d", code)
+	}
+	if code := e.call(owner, "POST", awardPath, auto, &errBody); code != http.StatusUnprocessableEntity || errCode(errBody) != "item_award_checklist" {
+		t.Fatalf("accepted incomplete checklist: %d %v", code, errBody)
+	}
+	callOK(owner, e.url("/items/%s/check", id), map[string]any{"index": 0, "done": true})
+	e.Clock.Set(testkit.Tehran(2026, 11, 23, 12, 0))
+	callOK(owner, awardPath, auto)
+	callOK(owner, awardPath, auto)
+	if _, status, _ := b.item("Scored"); status != "done" || e.Client.Count(sara, "۸ از ۸ امتیاز") != 0 {
+		t.Fatalf("Mini App approval: %s", status)
+	}
+	checkPoints(sara, 8, 4)
+	checkPoints(mahdi, 0, 0)
+	if code := e.call(stranger, "GET", e.url("/points"), nil, &errBody); code != http.StatusForbidden {
+		t.Fatalf("points exposed to non-member: %d", code)
+	}
+
+	callOK(owner, movePath, map[string]string{"status": "doing"})
+	checkPoints(sara, 0, 4)
+	callOK(sara, movePath, map[string]string{"status": "review"})
+	callOK(owner, awardPath, auto)
+	callOK(owner, e.url("/items/%s/archive", id), struct{}{})
+	checkPoints(sara, 7, 4)
+}
