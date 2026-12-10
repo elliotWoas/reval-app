@@ -20,6 +20,7 @@ import (
 func main() {
 	cfgPath := flag.String("config", envOr("CONFIG_PATH", "configs/defaults.yaml"), "path to the defaults YAML")
 	envFile := flag.String("env", ".env", "optional .env file (ignored when missing)")
+	miniApp := flag.Bool("mini-app", false, "serve the Mini App on 127.0.0.1:8081 when no address is configured")
 	flag.Parse()
 
 	if err := loadDotEnv(*envFile); err != nil {
@@ -28,6 +29,9 @@ func main() {
 	}
 	cfg, err := config.Load(*cfgPath)
 	if err == nil {
+		if *miniApp && !cfg.WebApp.Enabled() {
+			cfg.WebApp.Addr = "127.0.0.1:8081"
+		}
 		err = cfg.Validate()
 	}
 	if err != nil {
