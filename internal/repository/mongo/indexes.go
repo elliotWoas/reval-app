@@ -55,6 +55,7 @@ func (s *Store) EnsureIndexes(ctx context.Context, jobRunsTTL time.Duration) err
 		},
 		colItems: {
 			idx(bson.D{{Key: "teamId", Value: 1}, {Key: "archived", Value: 1}, {Key: "status", Value: 1}}),
+			idx(bson.D{{Key: "teamId", Value: 1}, {Key: "assigneeId", Value: 1}, {Key: "status", Value: 1}, {Key: "doneAt", Value: 1}}),
 			idx(bson.D{{Key: "archived", Value: 1}, {Key: "status", Value: 1}, {Key: "dueDate", Value: 1}}),
 			idx(bson.D{{Key: "archived", Value: 1}, {Key: "status", Value: 1}, {Key: "pickBy", Value: 1}}),
 		},

@@ -288,25 +288,45 @@ func (s *Store) GetItem(ctx context.Context, id string) (*item.Item, error) {
 }
 
 func (s *Store) SaveItem(ctx context.Context, it *item.Item) error {
-	return s.replace(ctx, colItems, it.ID, it)
-}
-
-func (s *Store) ClaimItem(ctx context.Context, id, membershipID string, now time.Time) (bool, error) {
-	res, err := s.c(colItems).UpdateOne(ctx,
-		d("_id", id, "archived", false, "status", d("$ne", item.Done), "$or", bson.A{
-			d("assigneeId", d("$exists", false)), d("assigneeId", ""),
-		}),
-		set("assigneeId", membershipID, "updatedAt", now))
-	if err != nil {
-		return false, err
+	var revision any = it.Revision
+	if it.Revision == 0 {
+		revision = d("$in", bson.A{nil, 0})
 	}
-	return res.ModifiedCount == 1, nil
+	next := *it
+	next.Revision++
+	res, err := s.c(colItems).ReplaceOne(ctx, d("_id", it.ID, "revision", revision), &next)
+	if err != nil {
+		return err
+	}
+	if res.MatchedCount == 0 {
+		return item.ErrChanged
+	}
+	it.Revision = next.Revision
+	return nil
 }
 
 func (s *Store) TeamItems(ctx context.Context, teamID string, doneSince time.Time) ([]*item.Item, error) {
 	return findAll[item.Item](ctx, s.c(colItems), d("teamId", teamID, "archived", false, "$or", bson.A{
 		d("status", d("$ne", item.Done)), d("doneAt", d("$gte", doneSince)),
 	}), d("createdAt", 1))
+}
+
+func (s *Store) ItemPointTotals(ctx context.Context, teamID, membershipID string, from, currentStart, until time.Time) (item.PointTotals, error) {
+	cur, err := s.c(colItems).Aggregate(ctx, mongo.Pipeline{
+		d("$match", d("teamId", teamID, "assigneeId", membershipID, "status", item.Done,
+			"doneAt", d("$gte", from, "$lt", until), "awarded", d("$exists", true))),
+		d("$group", d("_id", nil,
+			"current", d("$sum", d("$cond", bson.A{d("$gte", bson.A{"$doneAt", currentStart}), "$awarded", 0})),
+			"previous", d("$sum", d("$cond", bson.A{d("$lt", bson.A{"$doneAt", currentStart}), "$awarded", 0})))),
+	})
+	if err != nil {
+		return item.PointTotals{}, err
+	}
+	var totals []item.PointTotals
+	if err := cur.All(ctx, &totals); err != nil || len(totals) == 0 {
+		return item.PointTotals{}, err
+	}
+	return totals[0], nil
 }
 
 func (s *Store) MissedDeadlines(ctx context.Context, before string) ([]*item.Item, error) {

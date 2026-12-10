@@ -655,19 +655,13 @@ func (s *Store) GetItem(_ context.Context, id string) (*item.Item, error) {
 func (s *Store) SaveItem(_ context.Context, it *item.Item) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	current := s.items[it.ID]
+	if current == nil || current.Revision != it.Revision {
+		return item.ErrChanged
+	}
+	it.Revision++
 	s.items[it.ID] = clone(it)
 	return nil
-}
-
-func (s *Store) ClaimItem(_ context.Context, id, membershipID string, now time.Time) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	it, ok := s.items[id]
-	if !ok || it.Archived || it.Status == item.Done || it.AssigneeID != "" {
-		return false, nil
-	}
-	it.AssigneeID, it.UpdatedAt = membershipID, now
-	return true, nil
 }
 
 func (s *Store) TeamItems(_ context.Context, teamID string, doneSince time.Time) ([]*item.Item, error) {
@@ -685,6 +679,24 @@ func (s *Store) TeamItems(_ context.Context, teamID string, doneSince time.Time)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
 	return out, nil
+}
+
+func (s *Store) ItemPointTotals(_ context.Context, teamID, membershipID string, from, currentStart, until time.Time) (item.PointTotals, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var totals item.PointTotals
+	for _, it := range s.items {
+		if it.TeamID != teamID || it.AssigneeID != membershipID || it.Status != item.Done || it.Awarded == nil ||
+			it.DoneAt == nil || it.DoneAt.Before(from) || !it.DoneAt.Before(until) {
+			continue
+		}
+		if it.DoneAt.Before(currentStart) {
+			totals.Previous += *it.Awarded
+		} else {
+			totals.Current += *it.Awarded
+		}
+	}
+	return totals, nil
 }
 
 func (s *Store) MissedDeadlines(_ context.Context, before string) ([]*item.Item, error) {
