@@ -23,6 +23,8 @@ import (
 // DoneWindow is how long finished items stay on the board.
 const DoneWindow = 14 * 24 * time.Hour
 
+const pointsPeriodDays = 14
+
 // Service runs the board.
 type Service struct {
 	st     ports.Store
@@ -55,6 +57,28 @@ func (s *Service) Board(ctx context.Context, tm membership.TeamMember) (Board, e
 		return Board{}, err
 	}
 	return Board{Items: items, Members: members}, nil
+}
+
+// PointsSummary contains the caller's current and previous two-week totals.
+type PointsSummary struct {
+	Start  string
+	End    string
+	Totals item.PointTotals
+}
+
+func (s *Service) Points(ctx context.Context, tm membership.TeamMember) (PointsSummary, error) {
+	// Anchor consecutive two-week periods on a Saturday. Compute parity on calendar dates
+	// in UTC, then query between midnights in the team's timezone.
+	const anchor = "1970-01-03"
+	epoch, _ := team.ParseDate(anchor, time.UTC)
+	saturday, _ := team.ParseDate(team.WeekStart(tm.Team.LocalDate(s.clock.Now())), time.UTC)
+	if weeks := saturday.Sub(epoch) / (7 * 24 * time.Hour); weeks%2 != 0 {
+		saturday = saturday.AddDate(0, 0, -7)
+	}
+	start := time.Date(saturday.Year(), saturday.Month(), saturday.Day(), 0, 0, 0, 0, tm.Team.Location())
+	until := start.AddDate(0, 0, pointsPeriodDays)
+	totals, err := s.st.ItemPointTotals(ctx, tm.Team.ID, tm.Member.ID, start.AddDate(0, 0, -pointsPeriodDays), start, until)
+	return PointsSummary{Start: tm.Team.LocalDate(start), End: tm.Team.LocalDate(until.AddDate(0, 0, -1)), Totals: totals}, err
 }
 
 // load returns an item of the team.
@@ -233,19 +257,17 @@ func (s *Service) Pick(ctx context.Context, tm membership.TeamMember, itemID str
 		return nil, err
 	}
 	now := s.clock.Now()
-	ok, err := s.st.ClaimItem(ctx, it.ID, tm.Member.ID, now)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, item.ErrTaken
-	}
-	// the claim decided who gets it; now start the completion window
-	if it, err = s.load(ctx, tm.Team, itemID); err != nil {
-		return nil, err
-	}
 	it.Take(tm.Member.ID, tm.Team.LocalDate(now), now)
 	if err := s.st.SaveItem(ctx, it); err != nil {
+		if err == item.ErrChanged {
+			current, loadErr := s.load(ctx, tm.Team, itemID)
+			if loadErr == nil && current.Open() && current.AssigneeID != "" {
+				if current.AssigneeID == tm.Member.ID {
+					return current, nil
+				}
+				return nil, item.ErrTaken
+			}
+		}
 		return nil, err
 	}
 	_ = s.notify.ItemNotice(ctx, tm.Team, it, "picked", tm.Member, s.owner(ctx, tm.Team))
@@ -339,6 +361,30 @@ func (s *Service) Award(ctx context.Context, tm membership.TeamMember, itemID st
 	}
 	_ = s.notify.ItemNotice(ctx, tm.Team, it, "awarded", tm.Member, s.member(ctx, it.AssigneeID))
 	return it, nil
+}
+
+// Approve records the Mini App's automatic award in the same write as completion.
+func (s *Service) Approve(ctx context.Context, tm membership.TeamMember, itemID string) error {
+	if !isOwner(tm) {
+		return domain.ErrNotOwner
+	}
+	it, err := s.load(ctx, tm.Team, itemID)
+	if err != nil {
+		return err
+	}
+	alreadyAwarded := it.Awarded != nil
+	if err := it.Approve(tm.Team.Location(), s.clock.Now()); err != nil || alreadyAwarded {
+		return err
+	}
+	err = s.st.SaveItem(ctx, it)
+	if err != item.ErrChanged {
+		return err
+	}
+	current, loadErr := s.load(ctx, tm.Team, itemID)
+	if loadErr == nil && !current.Archived && current.Awarded != nil {
+		return nil
+	}
+	return err
 }
 
 // SweepDeadlines sends one alert per missed deadline: an open item nobody took in time (to the

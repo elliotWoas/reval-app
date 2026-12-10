@@ -193,6 +193,7 @@ var statusByCode = map[string]int{
 	"item_taken":         http.StatusConflict,
 	"item_closed":        http.StatusConflict,
 	"item_transition":    http.StatusConflict,
+	"item_changed":       http.StatusConflict,
 	"item_not_yours":     http.StatusForbidden,
 }
 

@@ -29,7 +29,7 @@ type itemDTO struct {
 	DueDate      string     `json:"dueDate,omitempty"` // last day to finish, while assigned
 	Points       int        `json:"points"`
 	Awarded      *int       `json:"awarded,omitempty"`
-	OnTime       *bool      `json:"onTime,omitempty"` // finished work met its due date
+	OnTime       *bool      `json:"onTime,omitempty"` // submitted work met its due date
 	Status       string     `json:"status"`
 	AssigneeID   string     `json:"assigneeId,omitempty"`
 	AssigneeName string     `json:"assigneeName,omitempty"`
@@ -86,8 +86,12 @@ func (s *Server) boardView(r *http.Request, tm membership.TeamMember) (boardDTO,
 			PickDays: it.PickDays, DoneDays: it.DoneDays, PickBy: it.PickBy, DueDate: it.DueDate,
 			Points: it.Points, Awarded: it.Awarded,
 			AssigneeName: names[it.AssigneeID], CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt, StartedAt: it.StartedAt, DoneAt: it.DoneAt}
-		if it.DoneAt != nil {
-			d.OnTime = it.OnTime(tm.Team.LocalDate(*it.DoneAt))
+		submitted := it.DoneAt
+		if it.Points > 0 {
+			submitted = it.DeliveryTime()
+		}
+		if submitted != nil {
+			d.OnTime = it.OnTime(tm.Team.LocalDate(*submitted))
 		}
 		for _, c := range it.Checklist {
 			d.Checklist = append(d.Checklist, checkDTO{Text: c.Text, Done: c.Done})
@@ -113,6 +117,24 @@ func (s *Server) board(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return s.respondBoard(w, r, tm)
+}
+
+func (s *Server) points(w http.ResponseWriter, r *http.Request) error {
+	tm, err := s.member(r)
+	if err != nil {
+		return err
+	}
+	p, err := s.Backlog.Points(r.Context(), tm)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Start    string `json:"start"`
+		End      string `json:"end"`
+		Current  int    `json:"current"`
+		Previous int    `json:"previous"`
+	}{Start: p.Start, End: p.End, Current: p.Totals.Current, Previous: p.Totals.Previous})
+	return nil
 }
 
 func (s *Server) createItem(w http.ResponseWriter, r *http.Request) error {
@@ -173,6 +195,7 @@ func str(body map[string]any, key string) (string, bool) {
 
 func (s *Server) boardRoutes(handle func(string, apiHandler)) {
 	handle("GET /api/v1/teams/{team}/board", s.board)
+	handle("GET /api/v1/teams/{team}/points", s.points)
 	handle("POST /api/v1/teams/{team}/items", s.createItem)
 	handle("PUT /api/v1/teams/{team}/items/{item}", s.updateItem)
 	handle("POST /api/v1/teams/{team}/items/{item}/assign", s.itemAction(func(r *http.Request, tm membership.TeamMember, id string, b map[string]any) error {
@@ -209,6 +232,9 @@ func (s *Server) boardRoutes(handle func(string, apiHandler)) {
 		return err
 	}))
 	handle("POST /api/v1/teams/{team}/items/{item}/award", s.itemAction(func(r *http.Request, tm membership.TeamMember, id string, b map[string]any) error {
+		if auto, _ := b["auto"].(bool); auto {
+			return s.Backlog.Approve(r.Context(), tm, id)
+		}
 		n, ok := b["points"].(float64)
 		if !ok || n != float64(int(n)) {
 			return errBadRequest

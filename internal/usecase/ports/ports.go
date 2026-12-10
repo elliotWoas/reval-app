@@ -113,13 +113,13 @@ type Items interface {
 	CreateItem(ctx context.Context, it *item.Item) error
 	// GetItem returns domain.ErrNotFound when missing.
 	GetItem(ctx context.Context, id string) (*item.Item, error)
+	// SaveItem returns item.ErrChanged if another writer saved the item first.
 	SaveItem(ctx context.Context, it *item.Item) error
-	// ClaimItem atomically gives an open, unassigned item to membershipID. It returns false when
-	// someone else got it first (or it is closed).
-	ClaimItem(ctx context.Context, id, membershipID string, now time.Time) (bool, error)
 	// TeamItems returns the team's items that are not archived; done items only when finished at or
 	// after doneSince.
 	TeamItems(ctx context.Context, teamID string, doneSince time.Time) ([]*item.Item, error)
+	// ItemPointTotals sums live awards by completion time, including archived items.
+	ItemPointTotals(ctx context.Context, teamID, membershipID string, from, currentStart, until time.Time) (item.PointTotals, error)
 	// MissedDeadlines returns open items of every team whose pick-up or due date is before the
 	// given YYYY-MM-DD and whose alert has not been sent.
 	MissedDeadlines(ctx context.Context, before string) ([]*item.Item, error)
