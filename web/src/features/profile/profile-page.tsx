@@ -1,18 +1,20 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, Palmtree, Send } from "lucide-react";
-import { useRename } from "@/api/hooks";
+import { ChevronLeft, ChevronRight, Palmtree, Send, Star } from "lucide-react";
+import { useBoardPoints, useRename } from "@/api/hooks";
 import { useTheme, type ThemePref } from "@/app/theme";
 import { useTeam } from "@/app/team";
 import { PageHeader } from "@/components/page";
+import { ErrorState } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { Group, Row, Section } from "@/components/ui/group";
 import { Segmented } from "@/components/ui/segmented";
 import { Sheet } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
 import { LOCALES, useI18n } from "@/i18n";
-import { clockLabel, weekdayName, type Locale } from "@/lib/dates";
+import { clockLabel, dayLabel, weekdayName, type Locale } from "@/lib/dates";
 import { openTelegramLink } from "@/lib/telegram";
 
 export function ProfilePage() {
@@ -48,6 +50,8 @@ export function ProfilePage() {
           {t("me.rename")}
         </Button>
       </Group>
+
+      <ProfilePoints teamId={team.id} />
 
       <Section>
         <Group>
@@ -124,6 +128,40 @@ export function ProfilePage() {
 
       <RenameSheet open={rename} onOpenChange={setRename} />
     </>
+  );
+}
+
+function ProfilePoints({ teamId }: { teamId: string }) {
+  const { t, locale, num } = useI18n();
+  const q = useBoardPoints(teamId);
+  const points = q.data;
+  return (
+    <Section title={t("me.pointsTitle")}>
+      {points ? (
+        <Group>
+          <Row>
+            <Star className="size-5 shrink-0 text-accent" aria-hidden />
+            <div className="flex-1">
+              <p className="text-[15px] font-medium">{t("me.pointsCurrent")}</p>
+              <p className="text-[13px] text-muted-foreground">
+                {t("me.pointsDates", { from: dayLabel(points.start, locale), to: dayLabel(points.end, locale) })}
+              </p>
+            </div>
+            <span className="text-[22px] font-bold tabular">{num(points.current)}</span>
+          </Row>
+          <Row>
+            <span className="flex-1 text-[14px] text-muted-foreground">{t("me.pointsPrevious")}</span>
+            <span className="text-[15px] font-semibold tabular">{num(points.previous)}</span>
+          </Row>
+        </Group>
+      ) : q.isError ? (
+        <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+      ) : (
+        <div role="status" aria-label={t("common.loading")}>
+          <Skeleton className="h-28" />
+        </div>
+      )}
+    </Section>
   );
 }
 

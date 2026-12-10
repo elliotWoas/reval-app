@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"taskbot/internal/domain"
+	"taskbot/internal/domain/item"
 	"taskbot/internal/domain/member"
 	"taskbot/internal/domain/plan"
 	"taskbot/internal/domain/task"
@@ -40,6 +41,34 @@ func store(t *testing.T) *mongorepo.Store {
 		t.Fatal(err)
 	}
 	return s
+}
+
+func TestMongoItemPointTotals(t *testing.T) {
+	s := store(t)
+	ctx := t.Context()
+	start := time.Date(2026, time.November, 21, 0, 0, 0, 0, time.UTC)
+	from, until := start.AddDate(0, 0, -14), start.AddDate(0, 0, 14)
+	points := 5
+	for i, done := range []time.Time{from, start, until} {
+		it := &item.Item{ID: fmt.Sprint(i), TeamID: "t1", AssigneeID: "m1", Status: item.Done, DoneAt: &done, Awarded: &points, Archived: i == 1}
+		if err := s.CreateItem(ctx, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.ItemPointTotals(ctx, "t1", "m1", from, start, until); err != nil || got != (item.PointTotals{Current: 5, Previous: 5}) {
+		t.Fatalf("point totals: %+v %v", got, err)
+	}
+	first, err := s.GetItem(ctx, "0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := *first
+	if err := s.SaveItem(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveItem(ctx, &stale); err != item.ErrChanged {
+		t.Fatalf("stale item save: %v", err)
+	}
 }
 
 func TestMongoStore(t *testing.T) {
