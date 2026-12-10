@@ -16,10 +16,10 @@ export function deadline(it: Item): string | undefined {
   return it.assigneeId ? it.dueDate : it.pickBy;
 }
 
-/** The current deadline has passed and the work is not finished. */
+/** The current deadline has passed without an on-time delivery. */
 export function isOverdue(it: Item, today: string) {
   const d = deadline(it);
-  return !!d && it.status !== "done" && d < today;
+  return !!d && it.status !== "done" && it.onTime !== true && d < today;
 }
 
 /** A board item in a list. The coloured edge marks priority; open items say so in place of an owner. */

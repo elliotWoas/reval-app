@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Check, CalendarPlus, Hand, Pencil, Trash2, Undo2 } from "lucide-react";
+import { Check, CalendarPlus, Hand, Pencil, Star, Trash2, Undo2 } from "lucide-react";
 import { useAddItemsToPlan, useItemAction, useToday, type ItemActionInput } from "@/api/hooks";
 import type { Board, Item, ItemStatus } from "@/api/types";
 import { useTeam } from "@/app/team";
@@ -13,7 +13,6 @@ import { dayLabel } from "@/lib/dates";
 import { haptic } from "@/lib/telegram";
 import { cn } from "@/lib/utils";
 import { isOverdue } from "./item-card";
-import { Chips } from "@/components/ui/chips";
 
 const statusTone: Record<ItemStatus, string> = {
   todo: "bg-surface-2 text-muted-foreground",
@@ -55,6 +54,8 @@ export function ItemSheet({
   const owner = board.canManage;
   const canWork = mine || owner;
   const isOpen = it.status !== "done";
+  const scored = it.points > 0;
+  const canApprove = owner && scored && !!it.assigneeId && it.awarded === undefined && (it.status === "review" || it.status === "done");
   const inPlan = !!today.data?.plan?.tasks.some((x) => x.itemId === it.id);
   const canPlan =
     mine &&
@@ -68,7 +69,7 @@ export function ItemSheet({
   const run = (v: ItemActionInput, okKey?: Key, close = false) =>
     act.mutate(v, {
       onSuccess: () => {
-        haptic(v.action === "move" && v.status === "done" ? "success" : "select");
+        haptic(v.action === "award" || (v.action === "move" && v.status === "done") ? "success" : "select");
         if (okKey) toast.success(t(okKey));
         if (close) onOpenChange(false);
       },
@@ -123,20 +124,6 @@ export function ItemSheet({
         )}
       </dl>
 
-      {owner && it.status === "done" && it.points > 0 && (
-        <div className="mb-4 rounded-2xl border p-3.5">
-          <Label>{t("board.award")}</Label>
-          <Chips
-            label={t("board.award")}
-            value={it.awarded ?? -1}
-            disabled={act.isPending}
-            onChange={(n) => run({ id: it.id, action: "award", points: n }, "board.awarded")}
-            options={Array.from({ length: it.points + 1 }, (_, n) => ({ value: n, label: num(n) }))}
-          />
-          <p className="mt-2 text-[12px] text-faint">{t("board.awardHint", { max: it.points })}</p>
-        </div>
-      )}
-
       {it.description && (
         <p className="mb-4 rounded-xl bg-surface-2 px-3.5 py-2.5 text-[14px] leading-6 whitespace-pre-wrap">{it.description}</p>
       )}
@@ -175,6 +162,20 @@ export function ItemSheet({
       )}
 
       <div className="space-y-2">
+        {canApprove && (
+          <div className="space-y-2">
+            <Button
+              className="w-full"
+              loading={act.isPending}
+              disabled={done !== total}
+              onClick={() => run({ id: it.id, action: "award", auto: true }, "board.awarded")}
+            >
+              <Star />
+              {t("board.award")}
+            </Button>
+            <p className="text-[12px] text-muted-foreground">{done !== total ? t("error.item_award_checklist") : t("board.awardHint")}</p>
+          </div>
+        )}
         {!it.assigneeId && isOpen && (
           <Button className="w-full" size="lg" loading={act.isPending} onClick={() => run({ id: it.id, action: "pick" }, "board.picked")}>
             <Hand />
@@ -206,22 +207,32 @@ export function ItemSheet({
             )}
             {it.status === "doing" && (
               <>
-                <Button variant="secondary" onClick={() => move("review")} disabled={act.isPending}>
+                <Button
+                  className={cn(scored && "col-span-2")}
+                  variant="secondary"
+                  onClick={() => move("review")}
+                  disabled={act.isPending || (scored && done !== total)}
+                >
                   {t("board.toReview")}
                 </Button>
-                <Button onClick={() => move("done")} disabled={act.isPending}>
-                  {t("board.toDone")}
-                </Button>
+                {scored && done !== total && <p className="col-span-2 text-[12px] text-muted-foreground">{t("board.reviewChecklist")}</p>}
+                {!scored && (
+                  <Button onClick={() => move("done")} disabled={act.isPending}>
+                    {t("board.toDone")}
+                  </Button>
+                )}
               </>
             )}
             {it.status === "review" && (
               <>
-                <Button variant="secondary" onClick={() => move("doing")} disabled={act.isPending}>
+                <Button className={cn(scored && "col-span-2")} variant="secondary" onClick={() => move("doing")} disabled={act.isPending}>
                   {t("board.backToDoing")}
                 </Button>
-                <Button onClick={() => move("done")} disabled={act.isPending}>
-                  {t("board.toDone")}
-                </Button>
+                {!scored && (
+                  <Button onClick={() => move("done")} disabled={act.isPending}>
+                    {t("board.toDone")}
+                  </Button>
+                )}
               </>
             )}
             {it.status === "done" && (

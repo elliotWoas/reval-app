@@ -275,7 +275,7 @@ export interface Item {
   points: number;
   /** points the owner gave for the finished work */
   awarded?: number;
-  /** finished work met its due date */
+  /** submitted work met its due date */
   onTime?: boolean;
   /** empty: open for anyone to pick */
   assigneeId?: string;
@@ -293,6 +293,13 @@ export interface Board {
   canManage: boolean;
   /** the caller's membership id */
   me: string;
+}
+
+export interface BoardPoints {
+  start: string;
+  end: string;
+  current: number;
+  previous: number;
 }
 
 export interface ItemInput {

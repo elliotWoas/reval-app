@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { request } from "./client";
+import { ApiError, request } from "./client";
 import type {
   Board,
+  BoardPoints,
   Final,
   ItemInput,
   ItemStatus,
@@ -31,6 +32,7 @@ export const keys = {
   adminMembers: (t: string) => ["team", t, "admin", "members"] as const,
   adminLeaves: (t: string) => ["team", t, "admin", "leaves"] as const,
   board: (t: string) => ["team", t, "board"] as const,
+  boardPoints: (t: string) => ["team", t, "points"] as const,
 };
 
 const T = (team: string) => `/teams/${encodeURIComponent(team)}`;
@@ -234,10 +236,24 @@ export function useDecideLeave(team: string) {
 export const useBoard = (team: string) =>
   useQuery({ queryKey: keys.board(team), queryFn: () => request<Board>("GET", `${T(team)}/board`), refetchInterval: 60_000 });
 
+export const useBoardPoints = (team: string) =>
+  useQuery({ queryKey: keys.boardPoints(team), queryFn: () => request<BoardPoints>("GET", `${T(team)}/points`), refetchInterval: 60_000 });
+
 /** Every board change answers with the whole board. */
 function useBoardMutation<V>(team: string, fn: (v: V) => Promise<Board>) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: (b) => qc.setQueryData(keys.board(team), b) });
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: (b) => {
+      qc.setQueryData(keys.board(team), b);
+      void qc.invalidateQueries({ queryKey: keys.boardPoints(team) });
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === "item_changed") {
+        void qc.invalidateQueries({ queryKey: keys.board(team) });
+      }
+    },
+  });
 }
 
 export const useCreateItem = (team: string) => useBoardMutation(team, (v: ItemInput) => request<Board>("POST", `${T(team)}/items`, v));
@@ -249,9 +265,9 @@ export type ItemActionInput =
   | { id: string; action: "move"; status: ItemStatus }
   | { id: string; action: "check"; index: number; done: boolean }
   | { id: string; action: "assign"; assigneeId: string }
-  | { id: string; action: "award"; points: number };
+  | { id: string; action: "award"; auto: true };
 
-/** Small actions on one item: pick, release, move, check, assign, archive. */
+/** Small actions on one board item. */
 export const useItemAction = (team: string) =>
   useBoardMutation(team, (v: ItemActionInput) => {
     const { id, action, ...body } = v;
