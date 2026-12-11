@@ -289,13 +289,21 @@ func (it *Item) Approve(loc *time.Location, now time.Time) error {
 	if err := it.Move(Done, now); err != nil {
 		return err
 	}
-	points := it.Points
+	onTime := true
 	if submitted := it.DeliveryTime(); submitted != nil {
-		if onTime := it.OnTime(submitted.In(loc).Format(time.DateOnly)); onTime != nil && !*onTime {
-			points--
+		if result := it.OnTime(submitted.In(loc).Format(time.DateOnly)); result != nil {
+			onTime = *result
 		}
 	}
-	return it.Award(points, now)
+	return it.Award(DeliveryPoints(it.Points, onTime), now)
+}
+
+// DeliveryPoints applies the automatic award rule to an accepted delivery.
+func DeliveryPoints(points int, onTime bool) int {
+	if onTime {
+		return points
+	}
+	return max(0, points-1)
 }
 
 // Open reports whether the item is still to be finished.
