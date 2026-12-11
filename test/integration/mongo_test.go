@@ -15,6 +15,7 @@ import (
 	"taskbot/internal/domain/plan"
 	"taskbot/internal/domain/task"
 	"taskbot/internal/domain/team"
+	"taskbot/internal/domain/weekboard"
 	"taskbot/internal/outbox"
 	mongorepo "taskbot/internal/repository/mongo"
 )
@@ -41,6 +42,33 @@ func store(t *testing.T) *mongorepo.Store {
 		t.Fatal(err)
 	}
 	return s
+}
+
+func TestMongoWeekBoardSnapshot(t *testing.T) {
+	s := store(t)
+	ctx := t.Context()
+	board := &weekboard.Board{ID: "team:2026-11-21", Goals: []weekboard.Goal{{Title: "Cafés", Target: 2}}}
+	if got, err := s.GetWeekBoard(ctx, board.ID); err != nil || got != nil {
+		t.Fatalf("missing board: %+v %v", got, err)
+	}
+	if err := s.SaveWeekBoard(ctx, board); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveWeekBoard(ctx, &weekboard.Board{ID: board.ID}); err != weekboard.ErrChanged {
+		t.Fatalf("duplicate snapshot: %v", err)
+	}
+	stale := *board
+	board.Work = []weekboard.Work{{ID: "work", Points: 4, Status: weekboard.Done}}
+	if err := s.SaveWeekBoard(ctx, board); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveWeekBoard(ctx, &stale); err != weekboard.ErrChanged {
+		t.Fatalf("stale snapshot: %v", err)
+	}
+	got, err := s.GetWeekBoard(ctx, board.ID)
+	if err != nil || got == nil || got.Revision != 2 || len(got.Work) != 1 || got.Work[0].Points != 4 {
+		t.Fatalf("saved board: %+v %v", got, err)
+	}
 }
 
 func TestMongoItemPointTotals(t *testing.T) {
