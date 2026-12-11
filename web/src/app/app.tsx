@@ -40,6 +40,7 @@ const router = createBrowserRouter([
       { path: "/", element: <TodayPage /> },
       // secondary screens load on first visit
       { path: "/board", lazy: async () => ({ Component: (await import("@/features/board/board-page")).BoardPage }) },
+      { path: "/board/week", lazy: async () => ({ Component: (await import("@/features/board/week-board-page")).WeekBoardPage }) },
       { path: "/history", lazy: async () => ({ Component: (await import("@/features/history/history-page")).HistoryPage }) },
       { path: "/reports", lazy: async () => ({ Component: (await import("@/features/reports/reports-page")).ReportsPage }) },
       { path: "/team", lazy: async () => ({ Component: (await import("@/features/team/team-page")).TeamPage }) },

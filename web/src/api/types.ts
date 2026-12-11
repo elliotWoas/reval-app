@@ -313,3 +313,44 @@ export interface ItemInput {
   points: number;
   assigneeId: string;
 }
+
+export interface WeekGoal {
+  title: string;
+  group: string;
+  criteria: string;
+  ownerId: string;
+  ownerName: string;
+  reviewerId: string;
+  reviewerName: string;
+  target: number;
+  dueDay: number;
+  points: number;
+}
+
+export interface WeekWork {
+  id: string;
+  goal: number;
+  title: string;
+  memberId: string;
+  memberName: string;
+  status: "draft" | "review" | "done";
+  evidence?: string;
+  submittedOn?: string;
+  points: number;
+}
+
+export interface WeekBoard {
+  revision: number;
+  goals: WeekGoal[] | null;
+  work: WeekWork[] | null;
+}
+
+export interface WeekBoardView {
+  board: WeekBoard | null;
+  start: string;
+  current: boolean;
+}
+
+export type WeekWorkAction = { id: string } & (
+  { kind: "create"; goal: number; text: string } | { kind: "submit"; text: string } | { kind: "approve" | "return"; revision: number }
+);

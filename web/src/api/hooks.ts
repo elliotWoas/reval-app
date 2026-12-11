@@ -18,6 +18,10 @@ import type {
   TeamWeek,
   Today,
   Week,
+  WeekBoard,
+  WeekBoardView,
+  WeekGoal,
+  WeekWorkAction,
 } from "./types";
 
 export const keys = {
@@ -281,6 +285,42 @@ export function useAddItemsToPlan(team: string) {
     onSuccess: (d) => {
       afterPlanChange(qc, team, d);
       void qc.invalidateQueries({ queryKey: keys.board(team) });
+    },
+  });
+}
+
+const weekBoardKey = (team: string) => ["team", team, "week-board"] as const;
+const weekTemplateKey = (team: string) => [...weekBoardKey(team), "template"] as const;
+
+export const useWeekBoard = (team: string, date: string) =>
+  useQuery({
+    queryKey: [...weekBoardKey(team), date],
+    queryFn: () => request<WeekBoardView>("GET", `${T(team)}/week-board?date=${encodeURIComponent(date)}`),
+    refetchInterval: 60_000,
+  });
+
+export const useWeekTemplate = (team: string) =>
+  useQuery({
+    queryKey: weekTemplateKey(team),
+    queryFn: () => request<WeekBoard | null>("GET", `${T(team)}/week-board/template`),
+  });
+
+export function useSaveWeekTemplate(team: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { revision: number; goals: WeekGoal[] }) => request<void>("PUT", `${T(team)}/week-board/template`, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: weekBoardKey(team) }),
+  });
+}
+
+export function useUpdateWeekWork(team: string, start: string) {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: [...weekBoardKey(team), start] });
+  return useMutation({
+    mutationFn: (action: WeekWorkAction) => request<void>("POST", `${T(team)}/week-board/${start}/work`, action),
+    onSuccess: refresh,
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) void refresh();
     },
   });
 }
