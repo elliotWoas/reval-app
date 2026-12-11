@@ -58,12 +58,13 @@ summaries. The Mini App is the visual side of the same data. It opens from the b
 
 | Screen | What a user can do |
 | --- | --- |
-| **Today** | See where the team day stands on a timeline (morning, plan deadline, check-ins, evening report, summary). Write or rewrite today's plan, add yesterday's unfinished tasks, mark tasks done with one tap, set progress, mark tasks partly done or not done with a reason, say "I'm stuck", send the evening report. |
+| **Today** | See the team's timeline, manage today's plan and send the evening report. The star beside the avatar shows your total points in the selected team and opens **My points**. |
 | **Board** | The team's work: tasks the owner defines (title, description, definition-of-done checklist, priority, size, deadlines, points), in four columns: to do, in progress, review, done. The owner assigns a task or leaves it open; any member can pick an open task. Filters: all, mine, open. |
+| **Team week** (under Board) | View recurring goals, add your own tasks, submit deliveries for approval, and view weekly rankings and past weeks. |
 | **History** | A month calendar (Solar Hijri in Persian, Gregorian in English) with a status dot per day. Tap a day to see its plan, outcomes and note. |
 | **Reports** | Weekly completion rate, punctuality, on-time streak, leave days, tasks per day, reasons tasks were not done, tasks carried over for several days. Every figure says how it is calculated. |
 | **Team** | Owners: every member's day, reminders, notes on tasks, leave approval, the team week, the invite key. Members: only an anonymous team total. |
-| **Me** (avatar, top corner) | Personal board points for the current and previous two-week periods, display name, leave requests, theme (automatic, light, dark), language (Persian, English), and the team schedule. |
+| **Me** (avatar, top corner) | Total points for the selected team, split between the Board and Team week, plus Board points for the current and previous two-week periods. Also includes display name, leave requests, theme, language and team schedule. |
 
 ### The board and the daily routine
 
@@ -86,6 +87,19 @@ Rules, enforced on the server (`internal/usecase/backlog`):
 | Pick an open task | Any active member (if two pick at once, exactly one gets it) |
 | Move a task, tick its checklist | Its assignee or the owner |
 | Give a task back to the open pool | Its assignee |
+
+### Team week
+
+The team owner sets up **Week template** with a group, target, owner, reviewer, due day, acceptance
+criteria and points for each goal. The app copies the template when the current week's board is
+first opened. Weeks start on Saturday in the team's timezone. Template changes apply to boards that
+have yet to be created, and past weeks are read-only.
+
+Members create tasks under a goal and submit the result for review. Approval by the assigned reviewer
+or team owner counts one delivery toward the goal. Members need someone else to approve their own
+work. An on-time submission earns full points, and a late submission earns one point less, with a
+minimum of zero. Rankings are grouped by work area and ordered by progress on each member's goals.
+Delivery counts, on-time submissions and points are credited to the person who submitted the work.
 
 ### Deadlines and points
 
@@ -406,7 +420,7 @@ At the end it prints the Mini App address. On startup the bot points its menu bu
 app opens from **داشبورد** in Telegram right away. The first HTTPS request can take about 10 seconds
 while the certificate is issued; it is stored in `/opt/taskbot/certs` and renewed automatically.
 
-**Updating:** run `make package` again, copy the new archive, unpack it and run `sudo ./install.sh`.
+For an existing installation, see [Updating](#77-updating).
 The settings and certificates are kept; the service restarts gracefully.
 
 The server needs no Go, Node or nginx.
@@ -504,7 +518,38 @@ Iran need a system-wide VPN to open it, as for any site outside Iran.
 
 ### 7.7 Updating
 
-With the package: `make package`, copy, unpack, `sudo ./install.sh` (see 7.2).
+For the packaged Ubuntu installation, deployment needs an SSH login with permission to upload the
+archive, plus an operator who can run the packaged installer with `sudo`. The installer updates
+`/opt/taskbot` and `taskbot.service`. Use the existing SSH key or agent for authentication. The bot
+token and database URI are already read from `/opt/taskbot/.env` on the server.
+
+Build the package locally so it includes both the Go binary and the Mini App assets. The package
+targets Linux `amd64`. Confirm the server architecture with `uname -m` before using it.
+
+```bash
+make package
+scp dist/taskbot-linux-amd64.tar.gz DEPLOY_USER@SERVER:~/
+ssh DEPLOY_USER@SERVER
+```
+
+On the server, keep a rollback copy of the deployed files and unit, then unpack and install the new release.
+
+```bash
+backup="/var/backups/taskbot-$(date +%Y%m%d-%H%M%S).tar.gz"
+sudo tar -czf "$backup" -C / opt/taskbot/taskbot opt/taskbot/configs \
+  opt/taskbot/locales opt/taskbot/web/dist etc/systemd/system/taskbot.service
+release=$(mktemp -d)
+tar -xzf "$HOME/taskbot-linux-amd64.tar.gz" -C "$release"
+sudo "$release/taskbot/install.sh"
+sudo systemctl is-active taskbot
+curl -fsS http://127.0.0.1:8080/healthz
+curl -fsS https://APP_HOST/api/healthz
+```
+
+Use the configured addresses if they differ. Check `leader: true` and `mongo: "ok"` in the local
+health response, then open the dashboard in Telegram. The installer replaces the packaged configs,
+locales and frontend and retains the existing `.env` and certificate directory. If this server uses
+Docker or a custom deployment, use that deployment's update path.
 
 A restart is graceful: in-flight updates finish and the outgoing message queue is flushed. Frontend
 files have content hashes in their names, so users get the new version the next time they open the
@@ -594,7 +639,7 @@ Board:
 | Method and path | What it does (use case) |
 | --- | --- |
 | `GET /teams/{team}/board` | Open tasks and those finished in the last two weeks, members, whether the caller manages the board |
-| `GET /teams/{team}/points` | The caller's board points for the current and previous two-week periods, with the current period's dates |
+| `GET /teams/{team}/points` | The caller's combined total, `boardTotal` and `weekBoardTotal`, plus Board points for the current and previous two-week periods and the dates of the current period |
 | `POST /teams/{team}/items` | Owner: create (`backlog.Create`) |
 | `PUT /teams/{team}/items/{id}` | Owner: edit fields and assignee (`backlog.Update`, `Assign`) |
 | `POST /teams/{team}/items/{id}/assign` | Owner: assign, or `""` to open it (`backlog.Assign`) |
@@ -606,7 +651,14 @@ Board:
 | `POST /teams/{team}/items/{id}/archive` | Owner: remove from the board (`backlog.Archive`) |
 | `POST /teams/{team}/plan/items` | `{"itemIds": [...]}` add own tasks to today's plan (`backlog.PlanTasks` + `dailycycle.SubmitTasks`) |
 
-Every board write answers with the whole board.
+Every regular board write answers with the whole board.
+
+| Team week route | What it does |
+| --- | --- |
+| `GET /teams/{team}/week-board?date=YYYY-MM-DD` | Reads the week containing that date. Omit the date for the current week. |
+| `GET /teams/{team}/week-board/template` | Reads the recurring template (owner). |
+| `PUT /teams/{team}/week-board/template` | Saves `revision` and `goals` (owner). |
+| `POST /teams/{team}/week-board/{date}/work` | Creates, submits, approves or returns a task for the current week. Approval and return use the board `revision`. |
 
 `GET /api/healthz` (no login) answers `{"status":"ok"}`.
 

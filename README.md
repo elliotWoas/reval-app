@@ -64,9 +64,13 @@ Dependency rule: transport ← usecase ← domain. Time is always read through `
 
 ## Telegram Mini App
 
-The Mini App is the visual side of the bot, opened from its menu button: today's plan and progress,
-history by calendar day, weekly reports, a team view for owners, leave and profile. It runs in the same
-Go process as the bot and uses the same use cases and database; long polling is unchanged.
+The Mini App opens from the bot's dashboard button. It includes today's plan, the task board,
+recurring team goals and their weekly rankings, reports, leave, and profile. The star on the Today
+screen opens the member's points summary for the selected team. The bot and Mini App run in the same
+Go process and share the database.
+
+Run the bot, Mini App and a temporary HTTPS tunnel together with `make run-telegram`. For an existing
+Ubuntu installation, see the [redeploy guide](docs/MINIAPP.md#77-updating) for SSH access, packaging and health checks.
 
 Quick start without Telegram or MongoDB (sample data):
 
