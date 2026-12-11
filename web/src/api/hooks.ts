@@ -318,7 +318,10 @@ export function useUpdateWeekWork(team: string, start: string) {
   const refresh = () => qc.invalidateQueries({ queryKey: [...weekBoardKey(team), start] });
   return useMutation({
     mutationFn: (action: WeekWorkAction) => request<void>("POST", `${T(team)}/week-board/${start}/work`, action),
-    onSuccess: refresh,
+    onSuccess: (_data, action) => {
+      if (action.kind === "approve") void qc.invalidateQueries({ queryKey: keys.boardPoints(team) });
+      return refresh();
+    },
     onError: (error) => {
       if (error instanceof ApiError && error.status === 409) void refresh();
     },

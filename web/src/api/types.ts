@@ -300,6 +300,9 @@ export interface BoardPoints {
   end: string;
   current: number;
   previous: number;
+  total: number;
+  boardTotal: number;
+  weekBoardTotal: number;
 }
 
 export interface ItemInput {
