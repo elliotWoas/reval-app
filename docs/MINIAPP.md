@@ -3,6 +3,38 @@
 This guide covers the Mini App added to the task bot: what it does, how it is built, how to run it
 step by step on your own machine, and how to put it on a server.
 
+## Quick local start
+
+### Bot and Mini App together
+
+Install Go 1.27.4 or newer and Node.js with npm, then check that `go version` works in your terminal.
+Set `TELEGRAM_BOT_TOKEN` and `MONGO_URI` in `.env` and run this from the repository root.
+
+```bash
+make run-all
+```
+
+This builds the Mini App and starts the Telegram bot and web server in one process. The default local
+address is `http://127.0.0.1:8081`.
+
+To start the bot, Mini App and a temporary HTTPS tunnel together, run `make run-telegram` and keep it
+open. If `make run-all` is already running, attach a tunnel with `scripts/dev-tunnel.sh` in a second
+terminal. Wait for `bot menu button updated`, then reopen the bot chat. The menu keeps its last URL when
+the tunnel stops. For a stable public HTTPS address, configure `WEBAPP_URL` for your deployment.
+See [Run it locally](#5-run-it-locally) for browser sign-in during development.
+
+### Install and run the frontend separately with sample data
+
+Run these commands from the repository root. Stop `make run-all` first if it is using port `8081`.
+
+```bash
+make web-install       # install frontend dependencies once
+make dev-api AS=owner  # terminal 1
+make web-dev           # terminal 2
+```
+
+Open `http://localhost:5173`. The sample API runs in memory and needs no Telegram token or MongoDB.
+
 - [1. What it is](#1-what-it-is)
 - [2. How it works](#2-how-it-works)
 - [3. What changed in the repository](#3-what-changed-in-the-repository)
@@ -31,7 +63,7 @@ summaries. The Mini App is the visual side of the same data. It opens from the b
 | **History** | A month calendar (Solar Hijri in Persian, Gregorian in English) with a status dot per day. Tap a day to see its plan, outcomes and note. |
 | **Reports** | Weekly completion rate, punctuality, on-time streak, leave days, tasks per day, reasons tasks were not done, tasks carried over for several days. Every figure says how it is calculated. |
 | **Team** | Owners: every member's day, reminders, notes on tasks, leave approval, the team week, the invite key. Members: only an anonymous team total. |
-| **Me** (avatar, top corner) | Display name, leave requests, theme (automatic, light, dark), language (Persian, English), the team schedule. |
+| **Me** (avatar, top corner) | Personal board points for the current and previous two-week periods, display name, leave requests, theme (automatic, light, dark), language (Persian, English), and the team schedule. |
 
 ### The board and the daily routine
 
@@ -65,10 +97,13 @@ Each task can have two windows and a points value, all optional:
 | Time to finish (1, 3 days, 1 or 2 weeks) | Counted from the day someone takes the task: the due date is set at pick-up (or at assignment). If it passes before the task is done, the member and the owner are told once. |
 | Points (1 to 10) | The most the task is worth. |
 
-When a task is done, the owner awards points from 0 up to its value, for example 5 for work delivered on
-time and 7 for work beyond expectations. The task shows whether it was delivered on time or late, so the
-award can reflect it. The member gets a message with the points. Reopening a task clears its award; it
-is awarded again when it is done again. Giving a task back restarts its pick-up window.
+For a task with points, the member completes the checklist and sends the task to Review. The owner uses
+**Approve work and award points** to move it to Done and record the score in one step. Work submitted by
+the due date earns the full value. Late work earns one point less. Work without a deadline earns the full value.
+
+Each member can compare their totals in **Me**. Two-week periods start on a Saturday in the team's
+timezone, and awards count in the period containing the task's completion date. Archiving keeps an
+award in the totals. Reopening clears the award until the work is approved again.
 
 Deadline alerts come from a background check every 10 minutes on the leader instance
 (`backlog.SweepDeadlines`). Dates are the team's local days, and a deadline is missed once its last day
@@ -188,7 +223,7 @@ teams that never use the board.
 
 | For | Needs |
 | --- | --- |
-| Running the bot | Go 1.27+, a MongoDB database, a bot token from @BotFather |
+| Running the bot | Go 1.27.4 or newer, a MongoDB database, a bot token from @BotFather |
 | Building the frontend | Node.js 20+ with npm |
 | Opening the app inside Telegram | A public **HTTPS** address (a domain on a server, or a tunnel for testing) |
 
@@ -559,6 +594,7 @@ Board:
 | Method and path | What it does (use case) |
 | --- | --- |
 | `GET /teams/{team}/board` | Open tasks and those finished in the last two weeks, members, whether the caller manages the board |
+| `GET /teams/{team}/points` | The caller's board points for the current and previous two-week periods, with the current period's dates |
 | `POST /teams/{team}/items` | Owner: create (`backlog.Create`) |
 | `PUT /teams/{team}/items/{id}` | Owner: edit fields and assignee (`backlog.Update`, `Assign`) |
 | `POST /teams/{team}/items/{id}/assign` | Owner: assign, or `""` to open it (`backlog.Assign`) |
@@ -566,7 +602,7 @@ Board:
 | `POST /teams/{team}/items/{id}/release` | Give it back (`backlog.Release`) |
 | `POST /teams/{team}/items/{id}/move` | `{"status": "todo" \| "doing" \| "review" \| "done"}` (`backlog.Move`) |
 | `POST /teams/{team}/items/{id}/check` | `{"index": 0, "done": true}` checklist line (`backlog.Check`) |
-| `POST /teams/{team}/items/{id}/award` | Owner: `{"points": 7}` for done work, 0 up to the task's value (`backlog.Award`) |
+| `POST /teams/{team}/items/{id}/award` | Owner approval with `{"auto": true}` (`backlog.Approve`). Existing clients can send `{"points": 7}` for done work, from 0 to the task's value (`backlog.Award`). |
 | `POST /teams/{team}/items/{id}/archive` | Owner: remove from the board (`backlog.Archive`) |
 | `POST /teams/{team}/plan/items` | `{"itemIds": [...]}` add own tasks to today's plan (`backlog.PlanTasks` + `dailycycle.SubmitTasks`) |
 
