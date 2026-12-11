@@ -18,6 +18,7 @@ import (
 	"taskbot/internal/domain/stats"
 	"taskbot/internal/domain/task"
 	"taskbot/internal/domain/team"
+	"taskbot/internal/domain/weekboard"
 	"taskbot/internal/outbox"
 	"taskbot/internal/platform/idgen"
 	"taskbot/internal/transport/telegram/fsm"
@@ -26,22 +27,23 @@ import (
 
 // Store keeps everything in maps.
 type Store struct {
-	mu       sync.Mutex
-	users    map[int64]*member.User
-	teams    map[string]*team.Team
-	members  map[string]*member.Membership
-	plans    map[string]*plan.Plan
-	leaves   map[string]*leave.Leave
-	items    map[string]*item.Item
-	weekly   map[string]*stats.Weekly
-	jobs     map[string]bool // key → done
-	reports  map[string]*ports.ReportMsg
-	sessions map[int64]*fsm.Session
-	locks    map[string]lockRec
-	outbox   map[string]*outbox.Item
-	dedup    map[string]bool
-	seq      int
-	order    map[string]int
+	mu         sync.Mutex
+	users      map[int64]*member.User
+	teams      map[string]*team.Team
+	members    map[string]*member.Membership
+	plans      map[string]*plan.Plan
+	leaves     map[string]*leave.Leave
+	items      map[string]*item.Item
+	weekly     map[string]*stats.Weekly
+	weekBoards map[string]*weekboard.Board
+	jobs       map[string]bool // key → done
+	reports    map[string]*ports.ReportMsg
+	sessions   map[int64]*fsm.Session
+	locks      map[string]lockRec
+	outbox     map[string]*outbox.Item
+	dedup      map[string]bool
+	seq        int
+	order      map[string]int
 }
 
 type lockRec struct {
@@ -55,7 +57,8 @@ func New() *Store {
 		users: map[int64]*member.User{}, teams: map[string]*team.Team{}, members: map[string]*member.Membership{},
 		plans: map[string]*plan.Plan{}, leaves: map[string]*leave.Leave{}, items: map[string]*item.Item{}, weekly: map[string]*stats.Weekly{},
 		jobs: map[string]bool{}, reports: map[string]*ports.ReportMsg{}, sessions: map[int64]*fsm.Session{},
-		locks: map[string]lockRec{}, outbox: map[string]*outbox.Item{}, dedup: map[string]bool{}, order: map[string]int{},
+		weekBoards: map[string]*weekboard.Board{},
+		locks:      map[string]lockRec{}, outbox: map[string]*outbox.Item{}, dedup: map[string]bool{}, order: map[string]int{},
 	}
 }
 
