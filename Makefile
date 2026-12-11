@@ -1,7 +1,13 @@
-.PHONY: run build test test-race test-short integration lint vet fmt web-install web-build web-dev web-test web-typecheck dev-api build-all package
+.PHONY: run run-all run-telegram build test test-race test-short integration lint vet fmt web-install web-build web-dev web-test web-typecheck dev-api build-all package
 
 run:
 	go run ./cmd/bot
+
+run-all: web-build
+	go run ./cmd/bot -mini-app
+
+run-telegram: build-all
+	scripts/dev-tunnel.sh --run
 
 build:
 	go build -o bin/taskbot ./cmd/bot
@@ -33,7 +39,10 @@ lint:
 web-install:
 	cd web && npm ci
 
-web-build:
+web/node_modules/.package-lock.json: web/package.json web/package-lock.json
+	$(MAKE) web-install
+
+web-build: web/node_modules/.package-lock.json
 	cd web && npm run build
 
 web-typecheck:
