@@ -314,10 +314,13 @@ func (s *Store) TeamItems(ctx context.Context, teamID string, doneSince time.Tim
 func (s *Store) ItemPointTotals(ctx context.Context, teamID, membershipID string, from, currentStart, until time.Time) (item.PointTotals, error) {
 	cur, err := s.c(colItems).Aggregate(ctx, mongo.Pipeline{
 		d("$match", d("teamId", teamID, "assigneeId", membershipID, "status", item.Done,
-			"doneAt", d("$gte", from, "$lt", until), "awarded", d("$exists", true))),
+			"doneAt", d("$lt", until), "awarded", d("$exists", true))),
 		d("$group", d("_id", nil,
+			"total", d("$sum", "$awarded"),
 			"current", d("$sum", d("$cond", bson.A{d("$gte", bson.A{"$doneAt", currentStart}), "$awarded", 0})),
-			"previous", d("$sum", d("$cond", bson.A{d("$lt", bson.A{"$doneAt", currentStart}), "$awarded", 0})))),
+			"previous", d("$sum", d("$cond", bson.A{d("$and", bson.A{
+				d("$gte", bson.A{"$doneAt", from}), d("$lt", bson.A{"$doneAt", currentStart}),
+			}), "$awarded", 0})))),
 	})
 	if err != nil {
 		return item.PointTotals{}, err

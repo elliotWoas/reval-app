@@ -37,3 +37,23 @@ func (s *Store) SaveWeekBoard(ctx context.Context, b *weekboard.Board) error {
 	b.Revision = next.Revision
 	return nil
 }
+
+func (s *Store) WeekBoardPoints(ctx context.Context, teamID, membershipID string) (int, error) {
+	// Weekly IDs end in an ISO date. The range excludes the template and other teams.
+	cur, err := s.c(colWeekBoards).Aggregate(ctx, mongo.Pipeline{
+		d("$match", d("_id", d("$gte", teamID+":0", "$lt", teamID+"::"), "work.memberId", membershipID)),
+		d("$unwind", "$work"),
+		d("$match", d("work.memberId", membershipID, "work.status", weekboard.Done)),
+		d("$group", d("_id", nil, "total", d("$sum", "$work.points"))),
+	})
+	if err != nil {
+		return 0, err
+	}
+	var totals []struct {
+		Total int `bson:"total"`
+	}
+	if err := cur.All(ctx, &totals); err != nil || len(totals) == 0 {
+		return 0, err
+	}
+	return totals[0].Total, nil
+}

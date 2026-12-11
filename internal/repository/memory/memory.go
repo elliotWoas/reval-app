@@ -690,13 +690,14 @@ func (s *Store) ItemPointTotals(_ context.Context, teamID, membershipID string, 
 	var totals item.PointTotals
 	for _, it := range s.items {
 		if it.TeamID != teamID || it.AssigneeID != membershipID || it.Status != item.Done || it.Awarded == nil ||
-			it.DoneAt == nil || it.DoneAt.Before(from) || !it.DoneAt.Before(until) {
+			it.DoneAt == nil || !it.DoneAt.Before(until) {
 			continue
 		}
-		if it.DoneAt.Before(currentStart) {
-			totals.Previous += *it.Awarded
-		} else {
+		totals.Total += *it.Awarded
+		if !it.DoneAt.Before(currentStart) {
 			totals.Current += *it.Awarded
+		} else if !it.DoneAt.Before(from) {
+			totals.Previous += *it.Awarded
 		}
 	}
 	return totals, nil
