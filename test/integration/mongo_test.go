@@ -58,7 +58,11 @@ func TestMongoWeekBoardSnapshot(t *testing.T) {
 		t.Fatalf("duplicate snapshot: %v", err)
 	}
 	stale := *board
-	board.Work = []weekboard.Work{{ID: "work", Points: 4, Status: weekboard.Done}}
+	board.Work = []weekboard.Work{
+		{ID: "work", MemberID: "m1", Points: 4, Status: weekboard.Done},
+		{ID: "pending", MemberID: "m1", Points: 9, Status: weekboard.Review},
+		{ID: "other", MemberID: "m2", Points: 8, Status: weekboard.Done},
+	}
 	if err := s.SaveWeekBoard(ctx, board); err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +70,11 @@ func TestMongoWeekBoardSnapshot(t *testing.T) {
 		t.Fatalf("stale snapshot: %v", err)
 	}
 	got, err := s.GetWeekBoard(ctx, board.ID)
-	if err != nil || got == nil || got.Revision != 2 || len(got.Work) != 1 || got.Work[0].Points != 4 {
+	if err != nil || got == nil || got.Revision != 2 || len(got.Work) != 3 || got.Work[0].Points != 4 {
 		t.Fatalf("saved board: %+v %v", got, err)
+	}
+	if total, err := s.WeekBoardPoints(ctx, "team", "m1"); err != nil || total != 4 {
+		t.Fatalf("week board points: %d %v", total, err)
 	}
 }
 
@@ -77,13 +84,13 @@ func TestMongoItemPointTotals(t *testing.T) {
 	start := time.Date(2026, time.November, 21, 0, 0, 0, 0, time.UTC)
 	from, until := start.AddDate(0, 0, -14), start.AddDate(0, 0, 14)
 	points := 5
-	for i, done := range []time.Time{from, start, until} {
+	for i, done := range []time.Time{from.AddDate(0, 0, -30), from, start, until} {
 		it := &item.Item{ID: fmt.Sprint(i), TeamID: "t1", AssigneeID: "m1", Status: item.Done, DoneAt: &done, Awarded: &points, Archived: i == 1}
 		if err := s.CreateItem(ctx, it); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got, err := s.ItemPointTotals(ctx, "t1", "m1", from, start, until); err != nil || got != (item.PointTotals{Current: 5, Previous: 5}) {
+	if got, err := s.ItemPointTotals(ctx, "t1", "m1", from, start, until); err != nil || got != (item.PointTotals{Total: 15, Current: 5, Previous: 5}) {
 		t.Fatalf("point totals: %+v %v", got, err)
 	}
 	first, err := s.GetItem(ctx, "0")
