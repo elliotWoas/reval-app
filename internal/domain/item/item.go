@@ -107,8 +107,9 @@ type Item struct {
 	DueAlerted  bool `bson:"dueAlerted,omitempty"`
 }
 
-// PointTotals holds a member's points from two consecutive periods.
+// PointTotals holds a member's board points, including the two most recent periods.
 type PointTotals struct {
+	Total    int `bson:"total"`
 	Current  int `bson:"current"`
 	Previous int `bson:"previous"`
 }

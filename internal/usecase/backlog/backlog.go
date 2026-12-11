@@ -61,9 +61,10 @@ func (s *Service) Board(ctx context.Context, tm membership.TeamMember) (Board, e
 
 // PointsSummary contains the caller's current and previous two-week totals.
 type PointsSummary struct {
-	Start  string
-	End    string
-	Totals item.PointTotals
+	Start          string
+	End            string
+	Totals         item.PointTotals
+	WeekBoardTotal int
 }
 
 func (s *Service) Points(ctx context.Context, tm membership.TeamMember) (PointsSummary, error) {
@@ -78,7 +79,11 @@ func (s *Service) Points(ctx context.Context, tm membership.TeamMember) (PointsS
 	start := time.Date(saturday.Year(), saturday.Month(), saturday.Day(), 0, 0, 0, 0, tm.Team.Location())
 	until := start.AddDate(0, 0, pointsPeriodDays)
 	totals, err := s.st.ItemPointTotals(ctx, tm.Team.ID, tm.Member.ID, start.AddDate(0, 0, -pointsPeriodDays), start, until)
-	return PointsSummary{Start: tm.Team.LocalDate(start), End: tm.Team.LocalDate(until.AddDate(0, 0, -1)), Totals: totals}, err
+	if err != nil {
+		return PointsSummary{}, err
+	}
+	weekly, err := s.st.WeekBoardPoints(ctx, tm.Team.ID, tm.Member.ID)
+	return PointsSummary{Start: tm.Team.LocalDate(start), End: tm.Team.LocalDate(until.AddDate(0, 0, -1)), Totals: totals, WeekBoardTotal: weekly}, err
 }
 
 // load returns an item of the team.

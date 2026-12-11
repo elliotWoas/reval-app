@@ -129,11 +129,15 @@ func (s *Server) points(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Start    string `json:"start"`
-		End      string `json:"end"`
-		Current  int    `json:"current"`
-		Previous int    `json:"previous"`
-	}{Start: p.Start, End: p.End, Current: p.Totals.Current, Previous: p.Totals.Previous})
+		Start          string `json:"start"`
+		End            string `json:"end"`
+		Current        int    `json:"current"`
+		Previous       int    `json:"previous"`
+		BoardTotal     int    `json:"boardTotal"`
+		WeekBoardTotal int    `json:"weekBoardTotal"`
+		Total          int    `json:"total"`
+	}{Start: p.Start, End: p.End, Current: p.Totals.Current, Previous: p.Totals.Previous,
+		BoardTotal: p.Totals.Total, WeekBoardTotal: p.WeekBoardTotal, Total: p.Totals.Total + p.WeekBoardTotal})
 	return nil
 }
 

@@ -130,6 +130,7 @@ type Items interface {
 type Store interface {
 	GetWeekBoard(ctx context.Context, id string) (*weekboard.Board, error)
 	SaveWeekBoard(ctx context.Context, b *weekboard.Board) error
+	WeekBoardPoints(ctx context.Context, teamID, membershipID string) (int, error)
 	Items
 	Users
 	Teams
