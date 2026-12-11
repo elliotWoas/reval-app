@@ -51,7 +51,9 @@ export function ProfilePage() {
         </Button>
       </Group>
 
-      <ProfilePoints teamId={team.id} />
+      <div id="points" className="scroll-mt-4">
+        <ProfilePoints teamId={team.id} />
+      </div>
 
       <Section>
         <Group>
@@ -139,6 +141,16 @@ function ProfilePoints({ teamId }: { teamId: string }) {
     <Section title={t("me.pointsTitle")}>
       {points ? (
         <Group>
+          <Row className="min-h-18 bg-partial-soft">
+            <Star className="size-5 shrink-0 fill-current text-partial" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <p className="text-[15px] font-semibold">{t("me.pointsTotal")}</p>
+              <p className="text-[12px] text-muted-foreground">
+                {t("me.pointsBreakdown", { board: points.boardTotal, weekly: points.weekBoardTotal })}
+              </p>
+            </div>
+            <span className="text-[24px] font-bold text-partial tabular">{num(points.total)}</span>
+          </Row>
           <Row>
             <Star className="size-5 shrink-0 text-accent" aria-hidden />
             <div className="flex-1">

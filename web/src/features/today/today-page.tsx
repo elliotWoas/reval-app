@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { CalendarOff, Hand, ListPlus, MoonStar, Palmtree, PenLine, Plus, Repeat2 } from "lucide-react";
-import { useCarry, useSetStatus, useToday } from "@/api/hooks";
+import { CalendarOff, Hand, ListPlus, MoonStar, Palmtree, PenLine, Plus, Repeat2, Star } from "lucide-react";
+import { Link } from "react-router";
+import { useBoardPoints, useCarry, useSetStatus, useToday } from "@/api/hooks";
 import type { Task, Today } from "@/api/types";
 import { useTeam } from "@/app/team";
 import { DayRail } from "@/components/day-rail";
@@ -37,9 +38,26 @@ export function TodayPage() {
       <PageHeader
         title={t(greetingKey(hour), { name: team.displayName })}
         subtitle={d ? dayLabel(d.date, locale, { weekday: true }) : " "}
+        action={<TodayPoints teamId={team.id} />}
       />
       {q.isPending ? <ListSkeleton /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : <TodayBody d={d!} />}
     </>
+  );
+}
+
+function TodayPoints({ teamId }: { teamId: string }) {
+  const { t, num } = useI18n();
+  const { data, isPending } = useBoardPoints(teamId);
+  const total = data?.total;
+  return (
+    <Link
+      to="/me#points"
+      aria-label={total === undefined ? t("me.pointsTitle") : t("me.pointsOpen", { n: total })}
+      className="mb-1 inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-partial/25 bg-partial-soft px-2.5 text-sm font-bold text-partial transition-colors hover:border-partial/60 sm:px-3"
+    >
+      <Star aria-hidden className="size-4 shrink-0 fill-current motion-safe:animate-[points-star-hop_4s_ease-in-out_infinite]" />
+      <span className="tabular">{total === undefined ? (isPending ? "…" : "–") : num(total)}</span>
+    </Link>
   );
 }
 
