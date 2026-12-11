@@ -14,6 +14,7 @@ import (
 	"taskbot/internal/domain/stats"
 	"taskbot/internal/domain/task"
 	"taskbot/internal/domain/team"
+	"taskbot/internal/domain/weekboard"
 )
 
 // Users stores Telegram users.
@@ -127,6 +128,8 @@ type Items interface {
 
 // Store groups all repositories.
 type Store interface {
+	GetWeekBoard(ctx context.Context, id string) (*weekboard.Board, error)
+	SaveWeekBoard(ctx context.Context, b *weekboard.Board) error
 	Items
 	Users
 	Teams
