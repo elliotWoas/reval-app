@@ -39,6 +39,7 @@ func (s *Server) routes(handle func(string, apiHandler)) {
 
 	// team board (backlog); roles are checked in backlog.Service
 	s.boardRoutes(handle)
+	s.weekBoardRoutes(handle)
 
 	// owner tools; every handler checks ownership through membership.OwnerContext
 	handle("GET /api/v1/teams/{team}/admin/today", s.adminToday)

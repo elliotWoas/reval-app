@@ -194,6 +194,8 @@ var statusByCode = map[string]int{
 	"item_closed":        http.StatusConflict,
 	"item_transition":    http.StatusConflict,
 	"item_changed":       http.StatusConflict,
+	"week_board_changed": http.StatusConflict,
+	"week_board_closed":  http.StatusConflict,
 	"item_not_yours":     http.StatusForbidden,
 }
 
